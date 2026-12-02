@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "labkit-workbench"
+version = "0.1.0"
+description = "Local-first experiment execution and analysis for independent researchers"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["PyYAML>=6,<7"]
+classifiers = ["Operating System :: POSIX :: Linux", "Programming Language :: Python :: 3"]
+
+[project.optional-dependencies]
+analysis = ["numpy>=1.24", "scipy>=1.10", "matplotlib>=3.6"]
+test = ["pytest>=7"]
+
+[project.scripts]
+labkit = "labkit.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.setuptools.package-data]
+labkit = ["web/*"]

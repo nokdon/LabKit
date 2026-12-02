@@ -1,0 +1,8 @@
+name: quadratic
+description: Track the objective for two specified gradient descent step sizes.
+entrypoint: examples/optimization.py
+parameters: {initial_x: 3}
+sweep: {learning_rate: [0.1, 0.3]}
+artifacts: [point.json]
+metrics: [objective]
+seeds: [0]

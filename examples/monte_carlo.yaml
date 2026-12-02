@@ -1,0 +1,10 @@
+name: disk_area
+description: Estimate pi by counting uniform samples inside a quarter circle.
+entrypoint: examples/monte_carlo.py
+sweep:
+  sample_size: [1000, 10000]
+seeds: [11, 23, 37, 41]
+metrics: [area]
+resources:
+  max_parallel: 2
+tags: [tutorial, monte-carlo]

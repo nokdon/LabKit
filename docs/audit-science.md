@@ -1,0 +1,27 @@
+# Independent audit of statistical results and historical evidence
+
+The local execution author audited the separately authored statistical functions, endpoint grouping, output receipts and report path. All reproductions used disposable synthetic projects and user-owned child processes. Each result below names a regression in `tests/adversarial/test_science_review.py`.
+
+| Severity and component | Reproduction / expected result | Observed defect | Correction / verification |
+| --- | --- | --- | --- |
+| High · unpaired contrasts | Compare the left observations [10¹⁶, 10¹⁶ + 2] with the right observations [10¹⁶, 10¹⁶]. The means differ by one and the pooled sample SD is one. | Independent execution returned zero for the mean difference and standardized effect, and a Welch interval centered at zero. Every input was exactly representable. Separate rounding of the two means lost their difference. | The statistics author computes the difference of exact rational means before one binary64 conversion. The independent replay checks the difference, effect size and interval midpoint. `test_exact_unpaired_contrast_of_large_baselines` |
+| High · recorded environmental evidence | Complete a seeded batch, edit one successful run's Python version in environment.json, and request a summary. Expect the altered file to invalidate analysis. | The initial result reader decoded this file directly. Its contents could enter a comparison without any integrity check. Initial receipts covered the metric stream and registered outputs. | Tracking now seals the environment, and all successful analysis evidence is read through the digest-checking interface. The replay rejects the modification. `test_analysis_rejects_modified_success_evidence` |
+| High · historical verification | Delete a successful attempt's verified.json, change a valid numeric metric, and request a JSON export. Expect a missing-receipt error and an untouched attempt. | The original verification helper also created receipts. The JSON snapshot path called this helper for historical attempts, providing a path to reseal altered output. | The tracking author split finalization from historical verification. Historical reports require the original receipt. The replay confirms that export fails, creates no report and leaves the receipt missing. `test_export_cannot_reseal_lost_receipt` |
+| High · seed identity | Change the indexed SQLite seed from 5 to 6 while retaining the frozen configuration's 5. Inspection and analysis must reject disagreement. | The original grouping path consumed an unchecked seed from the index. The frozen JSON digest alone could not detect that change. | Queue reads compare indexed name and seed with the digest-validated frozen values. The test rejects the corrupted row before it can enter any analysis. `test_seed_evidence_matches_frozen_config` |
+| Medium · endpoint selection | Supply fractional step 1.1 or boolean true via the Python analysis API. Expect a validation error. | Integer conversion silently selected step 1. | Batch analysis and contrasts share strict endpoint parsing. `test_do_not_silently_change_endpoint` |
+| Medium · typed settings | Compare arrays [true] and [1] inside resolved parameters. Expect distinct configurations and a rejected within-group mixture. | Python list equality concealed the type change in configuration differences. | Group signatures use typed JSON, and the tracking author repaired nested-type differences. `test_group_comparison_preserves_nested_parameter_types` |
+| High · execution provenance at finalization | Have an ordinary Python script overwrite environment.json with an empty object, then exit zero. The run must fail. | Finalization could seal the modified evidence as if it were the launch record. | The supervisor binds the pre-launch file digest in memory and checks it after execution. It also checks the immutable run configuration before granting success. `test_plain_script_zero_exit_with_incomplete_outputs_is_failed` |
+
+## Additional probes
+
+- Two runs with identical resolved settings and distinct seeds used different contents of their entrypoint file. Verified per-attempt provenance caused batch aggregation to reject the mixed source. See `test_detect_incompatible_captured_sources`.
+- An ordinary script returned exit code zero with a torn metrics record. The queue retained the actual exit code, reported failure and preserved the attempt. See `test_plain_script_zero_exit_with_incomplete_outputs_is_failed`.
+- The implementation owner's separate queue tests exercise concurrent first initialization, invalid resolved submissions, a timeout shorter than the monitor poll period, cancellation and ownership following process death. The independent scheduler review covers duplicate launches and transaction rollback. Its procedure is in [the core audit](audit-core.md).
+
+## Replay
+
+```sh
+python -m pytest -q tests/adversarial/test_science_review.py tests/statistical/
+```
+
+Matched-group comparisons check the recorded source, dependency versions, hardware and selected execution variables. A comparison involving differing recorded execution profiles can be inspected with `labkit compare`. External data, uncaptured imports, deliberate modification of files and their receipts, and code edited concurrently with execution require separate evidence. A valid checksum establishes that recorded bytes match the receipt. Independence of random streams and the choice of statistical method remain experimental-design questions.

@@ -1,0 +1,34 @@
+# Development status
+
+## Initial decisions
+
+Greenfield Linux package. The project root is explicit and all execution data lives under its .labkit directory. An enclosing Git repository unrelated to this directory must never be scanned. Remote execution and external services are out of scope for this release.
+
+The principal integrator owns configuration, packaging, CLI, examples, integration, and acceptance testing. Separate contributors own the execution engine and resource allocation, provenance and SDK, and statistical computation. Contracts precede implementation and ownership is by file.
+
+## Contracts
+
+- A resolved run is a JSON object with one parameter combination and one integer seed. Paths are relative to the project or working directory. Expansion order is fixed.
+- One submission creates one batch. SQLite owns lifecycle state. A run owns an immutable config.json and numbered attempts. Each attempt owns environment.json, stdout.log, stderr.log, metrics.jsonl and registered files.
+- Worker processes receive LABKIT_CONFIG, LABKIT_RUN_ID, LABKIT_ATTEMPT_DIR and LABKIT_RESOURCES. An explicit resume supplies LABKIT_RESUME.
+- Statistical analysis uses one researcher-selected observation per independent run. Missing outcomes and incomplete groups are reported. Group inclusion and methods are explicit.
+
+## Progress
+
+- Upstream investigation and technology selection completed. Architecture details in ARCHITECTURE.md and docs/decisions.
+- P0 implementation underway. No test or hardware claims yet.
+- Next gates: complete CPU workflow and fault tests, researcher-facing reports/dashboard, benchmark, adversarial audit, independent recheck, final report.
+
+## Core verification gate
+
+The first integrated suite passed 93 CPU, simulation, reference and fault tests. The eight-run disk area demo completed. Two GPU-required runs on a physical RTX 3050 Laptop GPU verified single-device visibility and a CUDA memory write/read. The independent audit identified and corrected YAML numeric resolution, queue configuration consistency and outstanding GPU memory reservation accounting. P1 visualization, reporting and loopback monitoring are in progress. Follow-up audit is checking environment receipts and numerical conditioning.
+
+## Release state
+
+P0 and P1 delivered and verified on a local Linux workstation. The final implementation includes the dashboard, scientific figures, comparisons and reports, queue recovery, benchmark driver, example exports, CI configuration and independent audit regressions. Supported CPython 3.11.14, 3.12.12 and 3.13.7 environments each passed the 152-test suite. Physical NVIDIA and headless browser checks ran independently. A minimal offline wheel installation completed the CPU study. No known failing release tests remain.
+
+Observable fixes include YAML 1.2 numeric parsing, conservative GPU reservations, scoped queue admission, checksummed metadata, explicit rejection of lost receipts, stable large-baseline contrasts and race-safe report publication. See docs/audit-core.md, docs/audit-science.md and docs/audit-reporting.md for replay procedures.
+
+Remaining work is optional or environment-specific: cross-project/multi-host reservations, remote backends, physical multi-GPU coverage, larger stress tests and data/source environment reconstruction beyond explicit capture. The implementation and limits are summarized in FINAL_REPORT.md. Release artifacts and aggregate measurements use synthetic demonstration data.
+
+Independent real-framework CPU smoke tests completed for NumPy, SciPy, JAX and PyTorch. The two tensor frameworks also completed linked reproductions. Framework versions and exact run evidence appear in docs/framework-verification.md. Framework GPU kernels remain unverified. The local device-level CUDA path was physically exercised on the RTX 3050.

@@ -1,0 +1,36 @@
+# Local monitoring
+
+Run `labkit dashboard` in the project directory and open the local address it prints. The default is `http://127.0.0.1:8765/`. Use `labkit --project /path/to/project dashboard --port 8770` for another project or port. Stop the listener with Ctrl+C. A running dispatcher or worker continues independently.
+
+## Explore and monitor
+
+The overview shows the project-wide state counts. Search the explorer by experiment name, ID, batch, tag or description. Use the state filter to include interrupted or cancelled runs, and sort by name, seed or submission time. Select a row to inspect the script's progress, duration, exit code, error reason, subprocess ID, logged trajectory, configuration and environment. The attempt menu exposes retries individually. The latest view follows new attempts. A specific attempt stays selected until you change it.
+
+The page polls every four seconds while visible. Clear **Live updates** to inspect a stable view. The logs show the last 16 KiB per stream with truncation marked. Each trajectory displays up to the latest 1,500 metric events in write order on labeled linear axes. Distinct sampling steps retain their original spacing. For complete histories use the run files, CLI export, or plotting tools.
+
+**Resources** shows current NVIDIA memory and utilization where discovery succeeds. CPU utilization uses differences in aggregate Linux CPU counters between samples. The 1-, 5-, and 15-minute load averages and active attempts are displayed separately. Open an active attempt to see its PID and assigned devices. Assignment evidence lives in the attempt even after GPU telemetry changes.
+
+**Outputs** lists the artifact or checkpoint name, project-relative file path, recorded size and SHA-256. Missing files and changed sizes are labeled. The UI checks the completed inventory receipt. A full historical byte check uses `labkit.tracking.verify_outputs(attempt, config)`. Open files through the local filesystem. The HTTP listener exposes dashboard assets and selected research records only.
+
+## Analyze and compare
+
+Choose **Seed analysis**, a batch, metric, step (a nonnegative integer or `last`), and method, then click **Calculate**. Bootstrap intervals require an explicit RNG seed. Select an omission policy only if it matches the intended design. The analyst sees every planned repetition, state, observed step and value, counts used/missing, and a per-group empirical cumulative distribution. A step of `last` can select different steps in different runs. Source, software and execution differences that invalidate the shared analysis profile produce an error. Recalculate to refresh analysis results. Statistical definitions and assumptions are in [STATISTICS.md](STATISTICS.md).
+
+For a paired comparison, select two distinct parameter groups from a computed batch summary and choose a method. The results use matching seed identifiers, retain excluded seeds and identify the subtraction direction. Equal seed IDs do not by themselves establish a justified scientific pairing.
+
+Use **Compare runs** for side-by-side states, seeds, endpoints, recorded convergence curves, and exact differences in the resolved configuration and environment. Incomplete runs may have partial trajectories. Only successful runs supply numeric observations to the seed summaries.
+
+## Access and performance
+
+The server binds exclusively to IPv4 loopback and accepts the corresponding `localhost` and `127.0.0.1` Host values. It has a fixed read-only route table, no query evaluation, and no submit/cancel/delete operations. Other local processes with access to the listener can read its displayed data. Keep the listener off public forwarding endpoints. Scripts, styles and fonts work offline. Browser text insertion escapes user-controlled research content.
+
+The overview reads the project index, and verified detail reads scan a metric stream to detect corruption. Long histories, large snapshots and thousands of runs can increase latency. Statistical computations run on explicit form submission. Browser JSON uses binary64 numbers. Records containing integers beyond the safe browser range (±9,007,199,254,740,991) show an actionable error. Read those exact values through the CLI, Python API or exported files. Publication graphics and full tabular exports are available through the CLI and Python interfaces. The optional browser check uses a fresh throwaway project, four genuine CPU runs, and a temporary Chrome profile.
+
+```bash
+python -m pytest -q tests/integration/test_dashboard.py
+LABKIT_PYTHON=.venv/bin/python node tests/browser/dashboard_smoke.mjs
+```
+
+The HTTP integration tests require permission to bind a local socket. The optional UI test additionally requires Linux, Node.js 22+ and Chrome or Chromium (`CHROME` may point to the browser binary).
+
+![Run explorer showing the 14 runs from the verified CPU and GPU walkthrough](docs/dashboard.png)

@@ -1,0 +1,417 @@
+{
+  "schema": 1,
+  "selection": "explicit run IDs",
+  "matplotlib": "3.11.2",
+  "analysis": {
+    "kind": "box",
+    "metric": "area",
+    "step": "last",
+    "bins": 10,
+    "xscale": "linear",
+    "yscale": "linear",
+    "parameter": null,
+    "parameter_y": null,
+    "aggregate": null,
+    "interval": null,
+    "confidence": 0.95,
+    "bootstrap_seed": null,
+    "n_resamples": 9999,
+    "xlabel": null,
+    "ylabel": null,
+    "title": null,
+    "width": 7,
+    "height": 4.5,
+    "dpi": 150,
+    "font_family": "DejaVu Sans",
+    "font_size": 10
+  },
+  "axis_labels": [
+    "Configuration group",
+    "area"
+  ],
+  "runs": [
+    {
+      "run_id": "2e40b7dbeaa44154b2c9777ee526050b",
+      "batch_id": "c564d140cbfb4bfe9037229876e998ea",
+      "attempt": 1,
+      "config": {
+        "artifacts": [],
+        "checkpoints": [],
+        "description": "Estimate pi by counting uniform samples inside a quarter circle.",
+        "entrypoint": "examples/monte_carlo.py",
+        "env": {},
+        "metrics": [
+          "area"
+        ],
+        "name": "disk_area",
+        "notes": "",
+        "parameters": {
+          "sample_size": 1000
+        },
+        "resources": {
+          "allow_cpu_fallback": false,
+          "gpu_memory_mb": 0,
+          "gpus": 0,
+          "max_parallel": 2,
+          "slots_per_gpu": 1
+        },
+        "retries": 0,
+        "seed": 11,
+        "source_files": [],
+        "tags": [
+          "tutorial",
+          "monte-carlo"
+        ],
+        "timeout": null,
+        "working_dir": "."
+      },
+      "seed": 11,
+      "config_sha256": "6df94705ed8b43db8c4ce388f162e971f14f66d5ed90859f07a26988ce6c69db",
+      "profile_sha256": "4e324cf3bdab35be82bd3a7ea2f550e9e43988fda24fc2a7eb0ae3ad9460792d",
+      "points": [
+        [
+          1000,
+          3.156
+        ]
+      ]
+    },
+    {
+      "run_id": "fa703aa7543d467e93af907a2eb73aa2",
+      "batch_id": "c564d140cbfb4bfe9037229876e998ea",
+      "attempt": 1,
+      "config": {
+        "artifacts": [],
+        "checkpoints": [],
+        "description": "Estimate pi by counting uniform samples inside a quarter circle.",
+        "entrypoint": "examples/monte_carlo.py",
+        "env": {},
+        "metrics": [
+          "area"
+        ],
+        "name": "disk_area",
+        "notes": "",
+        "parameters": {
+          "sample_size": 1000
+        },
+        "resources": {
+          "allow_cpu_fallback": false,
+          "gpu_memory_mb": 0,
+          "gpus": 0,
+          "max_parallel": 2,
+          "slots_per_gpu": 1
+        },
+        "retries": 0,
+        "seed": 23,
+        "source_files": [],
+        "tags": [
+          "tutorial",
+          "monte-carlo"
+        ],
+        "timeout": null,
+        "working_dir": "."
+      },
+      "seed": 23,
+      "config_sha256": "bc7c56f35d896fdad2383b47d439a08075fcfdcc7418c73baffcaa4dab421d31",
+      "profile_sha256": "4e324cf3bdab35be82bd3a7ea2f550e9e43988fda24fc2a7eb0ae3ad9460792d",
+      "points": [
+        [
+          1000,
+          3.184
+        ]
+      ]
+    },
+    {
+      "run_id": "77db319ec6ea4fc6927dd9379e0d6cee",
+      "batch_id": "c564d140cbfb4bfe9037229876e998ea",
+      "attempt": 1,
+      "config": {
+        "artifacts": [],
+        "checkpoints": [],
+        "description": "Estimate pi by counting uniform samples inside a quarter circle.",
+        "entrypoint": "examples/monte_carlo.py",
+        "env": {},
+        "metrics": [
+          "area"
+        ],
+        "name": "disk_area",
+        "notes": "",
+        "parameters": {
+          "sample_size": 1000
+        },
+        "resources": {
+          "allow_cpu_fallback": false,
+          "gpu_memory_mb": 0,
+          "gpus": 0,
+          "max_parallel": 2,
+          "slots_per_gpu": 1
+        },
+        "retries": 0,
+        "seed": 37,
+        "source_files": [],
+        "tags": [
+          "tutorial",
+          "monte-carlo"
+        ],
+        "timeout": null,
+        "working_dir": "."
+      },
+      "seed": 37,
+      "config_sha256": "a8324ad8478fd17e070bab229ec6d788d91e3f75c8edc30daa217a9f2b5c9423",
+      "profile_sha256": "4e324cf3bdab35be82bd3a7ea2f550e9e43988fda24fc2a7eb0ae3ad9460792d",
+      "points": [
+        [
+          1000,
+          3.172
+        ]
+      ]
+    },
+    {
+      "run_id": "c7dc8159b4c54c97b11ad666001c5616",
+      "batch_id": "c564d140cbfb4bfe9037229876e998ea",
+      "attempt": 1,
+      "config": {
+        "artifacts": [],
+        "checkpoints": [],
+        "description": "Estimate pi by counting uniform samples inside a quarter circle.",
+        "entrypoint": "examples/monte_carlo.py",
+        "env": {},
+        "metrics": [
+          "area"
+        ],
+        "name": "disk_area",
+        "notes": "",
+        "parameters": {
+          "sample_size": 1000
+        },
+        "resources": {
+          "allow_cpu_fallback": false,
+          "gpu_memory_mb": 0,
+          "gpus": 0,
+          "max_parallel": 2,
+          "slots_per_gpu": 1
+        },
+        "retries": 0,
+        "seed": 41,
+        "source_files": [],
+        "tags": [
+          "tutorial",
+          "monte-carlo"
+        ],
+        "timeout": null,
+        "working_dir": "."
+      },
+      "seed": 41,
+      "config_sha256": "1ee3468231ba93b690c46d621192b3a4852786230cb8c47a4a065a7037efbaab",
+      "profile_sha256": "4e324cf3bdab35be82bd3a7ea2f550e9e43988fda24fc2a7eb0ae3ad9460792d",
+      "points": [
+        [
+          1000,
+          3.048
+        ]
+      ]
+    },
+    {
+      "run_id": "f1af80c2df6448a8b2f69782e8a08476",
+      "batch_id": "c564d140cbfb4bfe9037229876e998ea",
+      "attempt": 1,
+      "config": {
+        "artifacts": [],
+        "checkpoints": [],
+        "description": "Estimate pi by counting uniform samples inside a quarter circle.",
+        "entrypoint": "examples/monte_carlo.py",
+        "env": {},
+        "metrics": [
+          "area"
+        ],
+        "name": "disk_area",
+        "notes": "",
+        "parameters": {
+          "sample_size": 10000
+        },
+        "resources": {
+          "allow_cpu_fallback": false,
+          "gpu_memory_mb": 0,
+          "gpus": 0,
+          "max_parallel": 2,
+          "slots_per_gpu": 1
+        },
+        "retries": 0,
+        "seed": 11,
+        "source_files": [],
+        "tags": [
+          "tutorial",
+          "monte-carlo"
+        ],
+        "timeout": null,
+        "working_dir": "."
+      },
+      "seed": 11,
+      "config_sha256": "d1597d0cf8f258c09cb95685c7d7387903e2d3235d3ebae67dbc54de7ef04d56",
+      "profile_sha256": "4e324cf3bdab35be82bd3a7ea2f550e9e43988fda24fc2a7eb0ae3ad9460792d",
+      "points": [
+        [
+          10000,
+          3.1376
+        ]
+      ]
+    },
+    {
+      "run_id": "a7ba576ed3ed48938922bfc32b6cc2e1",
+      "batch_id": "c564d140cbfb4bfe9037229876e998ea",
+      "attempt": 1,
+      "config": {
+        "artifacts": [],
+        "checkpoints": [],
+        "description": "Estimate pi by counting uniform samples inside a quarter circle.",
+        "entrypoint": "examples/monte_carlo.py",
+        "env": {},
+        "metrics": [
+          "area"
+        ],
+        "name": "disk_area",
+        "notes": "",
+        "parameters": {
+          "sample_size": 10000
+        },
+        "resources": {
+          "allow_cpu_fallback": false,
+          "gpu_memory_mb": 0,
+          "gpus": 0,
+          "max_parallel": 2,
+          "slots_per_gpu": 1
+        },
+        "retries": 0,
+        "seed": 23,
+        "source_files": [],
+        "tags": [
+          "tutorial",
+          "monte-carlo"
+        ],
+        "timeout": null,
+        "working_dir": "."
+      },
+      "seed": 23,
+      "config_sha256": "ccde8e5b9814e1da845d22a26a0368ce5cc6da707a69cb2ca0af6831fdec819a",
+      "profile_sha256": "4e324cf3bdab35be82bd3a7ea2f550e9e43988fda24fc2a7eb0ae3ad9460792d",
+      "points": [
+        [
+          10000,
+          3.1368
+        ]
+      ]
+    },
+    {
+      "run_id": "7ed17a38116f47cfb8212539cadb872c",
+      "batch_id": "c564d140cbfb4bfe9037229876e998ea",
+      "attempt": 1,
+      "config": {
+        "artifacts": [],
+        "checkpoints": [],
+        "description": "Estimate pi by counting uniform samples inside a quarter circle.",
+        "entrypoint": "examples/monte_carlo.py",
+        "env": {},
+        "metrics": [
+          "area"
+        ],
+        "name": "disk_area",
+        "notes": "",
+        "parameters": {
+          "sample_size": 10000
+        },
+        "resources": {
+          "allow_cpu_fallback": false,
+          "gpu_memory_mb": 0,
+          "gpus": 0,
+          "max_parallel": 2,
+          "slots_per_gpu": 1
+        },
+        "retries": 0,
+        "seed": 37,
+        "source_files": [],
+        "tags": [
+          "tutorial",
+          "monte-carlo"
+        ],
+        "timeout": null,
+        "working_dir": "."
+      },
+      "seed": 37,
+      "config_sha256": "c05ade8525ac40f36a252916e2557c398538933949239efe06f3893012a96651",
+      "profile_sha256": "4e324cf3bdab35be82bd3a7ea2f550e9e43988fda24fc2a7eb0ae3ad9460792d",
+      "points": [
+        [
+          10000,
+          3.1464
+        ]
+      ]
+    },
+    {
+      "run_id": "2a65407801434ae69e703a8bfd2614aa",
+      "batch_id": "c564d140cbfb4bfe9037229876e998ea",
+      "attempt": 1,
+      "config": {
+        "artifacts": [],
+        "checkpoints": [],
+        "description": "Estimate pi by counting uniform samples inside a quarter circle.",
+        "entrypoint": "examples/monte_carlo.py",
+        "env": {},
+        "metrics": [
+          "area"
+        ],
+        "name": "disk_area",
+        "notes": "",
+        "parameters": {
+          "sample_size": 10000
+        },
+        "resources": {
+          "allow_cpu_fallback": false,
+          "gpu_memory_mb": 0,
+          "gpus": 0,
+          "max_parallel": 2,
+          "slots_per_gpu": 1
+        },
+        "retries": 0,
+        "seed": 41,
+        "source_files": [],
+        "tags": [
+          "tutorial",
+          "monte-carlo"
+        ],
+        "timeout": null,
+        "working_dir": "."
+      },
+      "seed": 41,
+      "config_sha256": "ef05abead7ca667c4fc8328bb3179744a9d83f517c274be29a50d571247d5072",
+      "profile_sha256": "4e324cf3bdab35be82bd3a7ea2f550e9e43988fda24fc2a7eb0ae3ad9460792d",
+      "points": [
+        [
+          10000,
+          3.1288
+        ]
+      ]
+    }
+  ],
+  "derived": [
+    {
+      "group": 1,
+      "label": "sample_size=1000 (n=4)",
+      "runs": [
+        "2e40b7dbeaa44154b2c9777ee526050b",
+        "fa703aa7543d467e93af907a2eb73aa2",
+        "77db319ec6ea4fc6927dd9379e0d6cee",
+        "c7dc8159b4c54c97b11ad666001c5616"
+      ]
+    },
+    {
+      "group": 2,
+      "label": "sample_size=10000 (n=4)",
+      "runs": [
+        "f1af80c2df6448a8b2f69782e8a08476",
+        "a7ba576ed3ed48938922bfc32b6cc2e1",
+        "7ed17a38116f47cfb8212539cadb872c",
+        "2a65407801434ae69e703a8bfd2614aa"
+      ]
+    }
+  ],
+  "image_sha256": "0d7facbdc1578bc3108c64c567bd59e95b38e5a7d1df75d60af6e924c6d9b877"
+}

@@ -1,0 +1,5 @@
+name: checkpoint_demo
+entrypoint: examples/recovery.py
+metrics: [finished]
+checkpoints: [progress.txt]
+retries: 0

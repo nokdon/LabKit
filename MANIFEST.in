@@ -1,0 +1,9 @@
+include *.md
+include .github/workflows/tests.yml
+include .gitignore
+recursive-include docs *.md *.png
+recursive-include examples *.py *.yaml
+recursive-include benchmarks *.py *.json
+recursive-include tests *.py *.mjs
+recursive-include src/labkit/web *.html *.js *.css
+recursive-include examples/results *.md *.csv *.svg *.json *.pdf *.tex

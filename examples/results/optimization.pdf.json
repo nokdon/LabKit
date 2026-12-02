@@ -1,0 +1,379 @@
+{
+  "schema": 1,
+  "selection": "explicit run IDs",
+  "matplotlib": "3.11.2",
+  "analysis": {
+    "kind": "convergence",
+    "metric": "objective",
+    "step": "all",
+    "bins": 10,
+    "xscale": "linear",
+    "yscale": "log",
+    "parameter": null,
+    "parameter_y": null,
+    "aggregate": null,
+    "interval": null,
+    "confidence": 0.95,
+    "bootstrap_seed": null,
+    "n_resamples": 9999,
+    "xlabel": null,
+    "ylabel": null,
+    "title": null,
+    "width": 7,
+    "height": 4.5,
+    "dpi": 150,
+    "font_family": "DejaVu Sans",
+    "font_size": 10
+  },
+  "axis_labels": [
+    "Recorded step",
+    "objective"
+  ],
+  "runs": [
+    {
+      "run_id": "49d0302d1fa04e64b9c4463b7faa2bef",
+      "batch_id": "7a6405595c5c499a98635511660a13de",
+      "attempt": 1,
+      "config": {
+        "artifacts": [
+          "point.json"
+        ],
+        "checkpoints": [],
+        "description": "Track the objective for two specified gradient descent step sizes.",
+        "entrypoint": "examples/optimization.py",
+        "env": {},
+        "metrics": [
+          "objective"
+        ],
+        "name": "quadratic",
+        "notes": "",
+        "parameters": {
+          "initial_x": 3,
+          "learning_rate": 0.1
+        },
+        "resources": {
+          "allow_cpu_fallback": false,
+          "gpu_memory_mb": 0,
+          "gpus": 0,
+          "max_parallel": 1,
+          "slots_per_gpu": 1
+        },
+        "retries": 0,
+        "seed": 0,
+        "source_files": [],
+        "tags": [],
+        "timeout": null,
+        "working_dir": "."
+      },
+      "seed": 0,
+      "config_sha256": "bac7ece41011321acc0830cc906cf5f7690e4909e92a8125bd8bd1195b7dfae2",
+      "profile_sha256": "ee64b7ccb0c80d46b70e6a713fce44af14adcdf1ec92411265f645320ffa0df0",
+      "points": [
+        [
+          0,
+          4.5
+        ],
+        [
+          1,
+          3.6450000000000005
+        ],
+        [
+          2,
+          2.9524500000000002
+        ],
+        [
+          3,
+          2.3914845000000007
+        ],
+        [
+          4,
+          1.9371024450000003
+        ],
+        [
+          5,
+          1.5690529804500002
+        ],
+        [
+          6,
+          1.2709329141645003
+        ],
+        [
+          7,
+          1.0294556604732452
+        ],
+        [
+          8,
+          0.8338590849833287
+        ],
+        [
+          9,
+          0.6754258588364963
+        ],
+        [
+          10,
+          0.5470949456575619
+        ],
+        [
+          11,
+          0.44314690598262513
+        ],
+        [
+          12,
+          0.3589489938459264
+        ],
+        [
+          13,
+          0.2907486850152004
+        ],
+        [
+          14,
+          0.23550643486231232
+        ],
+        [
+          15,
+          0.190760212238473
+        ],
+        [
+          16,
+          0.1545157719131631
+        ],
+        [
+          17,
+          0.12515777524966215
+        ],
+        [
+          18,
+          0.10137779795222635
+        ],
+        [
+          19,
+          0.08211601634130333
+        ],
+        [
+          20,
+          0.0665139732364557
+        ],
+        [
+          21,
+          0.05387631832152913
+        ],
+        [
+          22,
+          0.043639817840438584
+        ],
+        [
+          23,
+          0.03534825245075526
+        ],
+        [
+          24,
+          0.028632084485111762
+        ],
+        [
+          25,
+          0.023191988432940527
+        ],
+        [
+          26,
+          0.018785510630681828
+        ],
+        [
+          27,
+          0.015216263610852281
+        ],
+        [
+          28,
+          0.012325173524790347
+        ],
+        [
+          29,
+          0.00998339055508018
+        ],
+        [
+          30,
+          0.008086546349614945
+        ]
+      ]
+    },
+    {
+      "run_id": "c5d7da0d8c7743f6bcef71ef105e0d0f",
+      "batch_id": "7a6405595c5c499a98635511660a13de",
+      "attempt": 1,
+      "config": {
+        "artifacts": [
+          "point.json"
+        ],
+        "checkpoints": [],
+        "description": "Track the objective for two specified gradient descent step sizes.",
+        "entrypoint": "examples/optimization.py",
+        "env": {},
+        "metrics": [
+          "objective"
+        ],
+        "name": "quadratic",
+        "notes": "",
+        "parameters": {
+          "initial_x": 3,
+          "learning_rate": 0.3
+        },
+        "resources": {
+          "allow_cpu_fallback": false,
+          "gpu_memory_mb": 0,
+          "gpus": 0,
+          "max_parallel": 1,
+          "slots_per_gpu": 1
+        },
+        "retries": 0,
+        "seed": 0,
+        "source_files": [],
+        "tags": [],
+        "timeout": null,
+        "working_dir": "."
+      },
+      "seed": 0,
+      "config_sha256": "df47b1e15010fcf369e38ff5dfdb7cb8feeee76296871c6064e05e8154f65add",
+      "profile_sha256": "ee64b7ccb0c80d46b70e6a713fce44af14adcdf1ec92411265f645320ffa0df0",
+      "points": [
+        [
+          0,
+          4.5
+        ],
+        [
+          1,
+          2.205
+        ],
+        [
+          2,
+          1.0804500000000004
+        ],
+        [
+          3,
+          0.5294205000000002
+        ],
+        [
+          4,
+          0.2594160450000001
+        ],
+        [
+          5,
+          0.12711386205000008
+        ],
+        [
+          6,
+          0.062285792404500044
+        ],
+        [
+          7,
+          0.03052003827820502
+        ],
+        [
+          8,
+          0.014954818756320465
+        ],
+        [
+          9,
+          0.007327861190597028
+        ],
+        [
+          10,
+          0.003590651983392544
+        ],
+        [
+          11,
+          0.0017594194718623464
+        ],
+        [
+          12,
+          0.0008621155412125497
+        ],
+        [
+          13,
+          0.0004224366151941494
+        ],
+        [
+          14,
+          0.00020699394144513327
+        ],
+        [
+          15,
+          0.0001014270313081153
+        ],
+        [
+          16,
+          4.9699245340976504e-05
+        ],
+        [
+          17,
+          2.4352630217078488e-05
+        ],
+        [
+          18,
+          1.1932788806368458e-05
+        ],
+        [
+          19,
+          5.847066515120544e-06
+        ],
+        [
+          20,
+          2.8650625924090667e-06
+        ],
+        [
+          21,
+          1.4038806702804424e-06
+        ],
+        [
+          22,
+          6.879015284374169e-07
+        ],
+        [
+          23,
+          3.370717489343342e-07
+        ],
+        [
+          24,
+          1.6516515697782377e-07
+        ],
+        [
+          25,
+          8.093092691913363e-08
+        ],
+        [
+          26,
+          3.9656154190375476e-08
+        ],
+        [
+          27,
+          1.9431515553283985e-08
+        ],
+        [
+          28,
+          9.521442621109153e-09
+        ],
+        [
+          29,
+          4.665506884343485e-09
+        ],
+        [
+          30,
+          2.2860983733283078e-09
+        ]
+      ]
+    }
+  ],
+  "derived": [
+    {
+      "label": "learning_rate=0.1, seed 0",
+      "runs": [
+        "49d0302d1fa04e64b9c4463b7faa2bef"
+      ]
+    },
+    {
+      "label": "learning_rate=0.3, seed 0",
+      "runs": [
+        "c5d7da0d8c7743f6bcef71ef105e0d0f"
+      ]
+    }
+  ],
+  "image_sha256": "5d04af383dde7caf2e4363d854bf37ca0c8454c26c657f6dd4511c5b559986b4"
+}

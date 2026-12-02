@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LabKit · Research workbench</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <span class="mark" aria-hidden="true">∑</span><strong>LabKit</strong
+        ><span class="subbrand">Research workbench</span>
+      </div>
+      <div class="session"><span class="dot"></span> Local session</div>
+    </header>
+    <main>
+      <div class="mast">
+        <div>
+          <p class="eyebrow">PROJECT WORKSPACE</p>
+          <h1 id="project">Experiments</h1>
+        </div>
+        <div class="tools">
+          <label><input id="live" type="checkbox" checked /> Live updates</label
+          ><button id="refresh">Refresh</button>
+        </div>
+      </div>
+      <p id="error" class="error" role="alert" hidden></p>
+      <section
+        class="counts"
+        aria-label="Run status counts"
+        id="counts"
+      ></section>
+      <nav aria-label="Workspace sections">
+        <button data-view="explorer" aria-current="page">Run explorer</button
+        ><button data-view="resources">Resources</button
+        ><button data-view="analysis">Seed analysis</button
+        ><button data-view="compare">Compare runs</button>
+      </nav>
+      <section id="explorer" class="view">
+        <div class="block split">
+          <div>
+            <h2>Run history</h2>
+            <p id="run-count" class="muted"></p>
+          </div>
+          <div class="tools">
+            <label
+              >Search
+              <input
+                id="search"
+                type="search"
+                placeholder="Name, ID, tag or description" /></label
+            ><label
+              >State
+              <select id="state">
+                <option value="">All states</option>
+              </select></label
+            ><label
+              >Sort
+              <select id="sort">
+                <option value="recent">Newest first</option>
+                <option value="old">Oldest first</option>
+                <option value="name">Name</option>
+                <option value="seed">Seed</option>
+              </select></label
+            >
+          </div>
+        </div>
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Experiment / run</th>
+                <th>State</th>
+                <th>Seed</th>
+                <th>Tags</th>
+                <th>Submitted</th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <button id="more" hidden>Show more runs</button>
+        <article id="detail" hidden>
+          <div class="split">
+            <div>
+              <p class="eyebrow">RUN DETAIL</p>
+              <h2 id="run-name"></h2>
+              <p id="run-desc" class="muted"></p>
+            </div>
+            <label
+              >Attempt
+              <select id="attempt"></select
+            ></label>
+          </div>
+          <p id="run-state"></p>
+          <div class="panel">
+            <div class="split">
+              <h3>Metric trajectory</h3>
+              <select id="series" aria-label="Metric trajectory"></select>
+            </div>
+            <canvas
+              id="curve"
+              role="img"
+              aria-label="Metric trajectory by recorded step"
+            ></canvas>
+            <p class="muted" id="curve-note"></p>
+          </div>
+          <div class="columns">
+            <div class="panel">
+              <h3>Execution log</h3>
+              <label
+                >Stream
+                <select id="log-kind">
+                  <option>stdout</option>
+                  <option>stderr</option>
+                </select></label
+              >
+              <pre id="log"></pre>
+            </div>
+            <div class="panel">
+              <h3>Outputs</h3>
+              <div id="outputs"></div>
+            </div>
+          </div>
+          <details>
+            <summary>Configuration and runtime evidence</summary>
+            <pre id="run-evidence"></pre>
+          </details>
+        </article>
+      </section>
+      <section id="resources" class="view" hidden>
+        <h2>Local resources</h2>
+        <div class="columns">
+          <div class="panel">
+            <h3>CPU</h3>
+            <p id="cpu"></p>
+          </div>
+          <div class="panel">
+            <h3>NVIDIA GPUs</h3>
+            <div id="gpu"></div>
+          </div>
+        </div>
+        <h3>Active attempts</h3>
+        <div id="active"></div>
+      </section>
+      <section id="analysis" class="view" hidden>
+        <h2>Results across seeds</h2>
+        <form id="stats-form" class="tools form">
+          <label>Batch<select name="batch" required></select></label
+          ><label
+            >Metric<input
+              name="metric"
+              required
+              placeholder="Metric name" /></label
+          ><label
+            >Step<input
+              name="step"
+              required
+              placeholder="Integer or last" /></label
+          ><label
+            >Method<select name="method" required>
+              <option value="">Choose a method</option>
+              <option value="mean">Mean</option>
+              <option value="variance">Sample variance</option>
+              <option value="std">Sample SD</option>
+              <option value="sem">Standard error</option>
+              <option value="quantile">Quantile</option>
+              <option value="t_ci">Student t interval</option>
+              <option value="bootstrap_ci">Bootstrap interval</option>
+            </select></label
+          ><label
+            >Missing data<select name="missing">
+              <option value="error">Require complete observations</option>
+              <option value="omit">Omit and count</option>
+            </select></label
+          ><label
+            >Confidence<input
+              name="confidence"
+              type="number"
+              step="any"
+              value=".95"
+              min="0"
+              max="1" /></label
+          ><label
+            >Quantile<input
+              name="quantile"
+              type="number"
+              step="any"
+              value=".5"
+              min="0"
+              max="1" /></label
+          ><label
+            >Bootstrap seed<input name="seed" type="number" min="0" /></label
+          ><label
+            >Resamples<input
+              name="resamples"
+              type="number"
+              value="9999"
+              min="2"
+              max="100000" /></label
+          ><button class="primary">Calculate</button>
+        </form>
+        <div id="stats-result"></div>
+        <form id="pair-form" class="tools form" hidden>
+          <h3>Paired-seed comparison</h3>
+          <label>Left group<select name="left"></select></label
+          ><label>Right group<select name="right"></select></label
+          ><label
+            >Paired method<select name="method" required>
+              <option value="">Choose a method</option>
+              <option value="mean_difference">Mean difference</option>
+              <option value="t_ci">Student t interval</option>
+              <option value="effect_size">Standardized effect</option>
+            </select></label
+          ><button>Compare selected groups</button>
+        </form>
+        <pre id="pairs" hidden></pre>
+      </section>
+      <section id="compare" class="view" hidden>
+        <h2>Compare two runs</h2>
+        <form id="compare-form" class="tools form">
+          <label>Left run<select name="left" required></select></label
+          ><label>Right run<select name="right" required></select></label
+          ><button class="primary">Compare</button>
+        </form>
+        <div id="differences"></div>
+      </section>
+    </main>
+    <footer>
+      <span>LabKit</span><span id="time">Awaiting first update</span>
+    </footer>
+  </body>
+</html>

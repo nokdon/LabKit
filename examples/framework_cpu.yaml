@@ -1,0 +1,13 @@
+name: framework_cpu
+description: Verify a seeded CPU vector dot product against integer arithmetic.
+entrypoint: examples/framework_cpu.py
+sweep:
+  framework: [numpy, scipy, jax, torch]
+seeds: [17]
+resources:
+  gpus: 0
+  max_parallel: 1
+env:
+  JAX_PLATFORMS: cpu
+metrics: [dot]
+timeout: 60

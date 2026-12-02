@@ -1,0 +1,6 @@
+name: cuda_visibility
+description: Reserve one physical GPU and verify CUDA memory round-trip.
+entrypoint: examples/gpu.py
+seeds: [1, 2]
+resources: {gpus: 1, slots_per_gpu: 1, max_parallel: 2, gpu_memory_mb: 64, allow_cpu_fallback: false}
+metrics: [visible_devices]
