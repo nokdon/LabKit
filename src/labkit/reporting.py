@@ -124,6 +124,9 @@ def export(
         else [execution.inspect_run(project, target)]
     )
     batch = runs[0]["batch_id"]
+    from .remote import require_complete_batch
+
+    require_complete_batch(project, batch)
     stats = None
     if methods or metric is not None or step is not None:
         if scope != "batch" or not methods or metric is None or step is None:

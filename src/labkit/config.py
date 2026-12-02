@@ -7,7 +7,7 @@ import itertools
 import json
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -173,6 +173,7 @@ RESOURCE_DEFAULTS = {
     "gpu_memory_mb": 0,
 }
 FIELDS = {
+    "execution",
     "name",
     "description",
     "working_dir",
@@ -201,6 +202,7 @@ class Plan:
     seeds: range | tuple[int, ...]
     sweep: dict
     combinations: tuple[dict, ...]
+    execution: dict = field(default_factory=dict)
 
     @property
     def count(self) -> int:
@@ -222,6 +224,23 @@ class Plan:
             params = {**self.base["parameters"], **override}
             for seed in self.seeds:
                 yield copy.deepcopy({**self.base, "parameters": params, "seed": seed})
+
+
+def resource_request(data: dict) -> dict:
+    """Resolve and validate one scheduler request for local or remote admission."""
+    resources = {
+        **RESOURCE_DEFAULTS,
+        **_object(data, "resources", RESOURCE_DEFAULTS),
+    }
+    for key, default in RESOURCE_DEFAULTS.items():
+        if key == "allow_cpu_fallback":
+            if type(resources[key]) is not bool:
+                raise ConfigError("allow_cpu_fallback must be a boolean")
+        else:
+            _integer(resources[key], "resources." + key, default)
+    if not resources["gpus"] and resources["gpu_memory_mb"]:
+        raise ConfigError("gpu_memory_mb requires gpus > 0")
+    return resources
 
 
 def plan(data: dict, project: Path) -> Plan:
@@ -267,18 +286,7 @@ def plan(data: dict, project: Path) -> Plan:
             raise ConfigError("seeds must be unique within a design")
     else:
         seeds = range(_integer(seeds, "seeds count", 1))
-    resources = {
-        **RESOURCE_DEFAULTS,
-        **_object(data.get("resources", {}), "resources", RESOURCE_DEFAULTS),
-    }
-    for key, default in RESOURCE_DEFAULTS.items():
-        if key == "allow_cpu_fallback":
-            if type(resources[key]) is not bool:
-                raise ConfigError("allow_cpu_fallback must be a boolean")
-        else:
-            _integer(resources[key], "resources." + key, default)
-    if not resources["gpus"] and resources["gpu_memory_mb"]:
-        raise ConfigError("gpu_memory_mb requires gpus > 0")
+    resources = resource_request(data.get("resources", {}))
     timeout = data.get("timeout")
     if timeout is not None and (
         type(timeout) not in (float, int) or not 0 < timeout <= 10**12
@@ -355,11 +363,23 @@ def plan(data: dict, project: Path) -> Plan:
             path.read_text(encoding="utf-8")
         except UnicodeDecodeError as exc:
             raise ConfigError(f"source_files requires UTF-8: {source}") from exc
+    route = _object(data.get("execution", {}), "execution", {"backend", "profile"})
+    backend = route.get("backend", "local")
+    if backend not in ("local", "ssh", "vast"):
+        raise ConfigError(f"unsupported execution backend: {backend!r}")
+    if backend != "local":
+        if not isinstance(route.get("profile"), str) or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", route["profile"]
+        ):
+            raise ConfigError("SSH and Vast execution require a named profile")
+    elif "profile" in route:
+        raise ConfigError("local execution takes no remote profile")
     return Plan(
         copy.deepcopy(base),
         seeds,
         copy.deepcopy(sweep),
         tuple(copy.deepcopy(combinations)),
+        dict(route),
     )
 
 

@@ -1,0 +1,18 @@
+{
+  "source": "Synthetic values following the official /api/v0/bundles, /api/v0/asks/{id}, /api/v1/instances and /api/v0/users/current response schemas.",
+  "account": {"id": 411, "key_id": 13},
+  "offers": [{
+    "id": 789, "ask_contract_id": 789, "machine_id": 4321, "gpu_ram": 24576,
+    "gpu_name": "RTX 4090", "num_gpus": 2, "rentable": true, "rented": false,
+    "is_bid": false, "reliability": 0.999, "dph_total": 0.45, "dph_base": 0.42,
+    "storage_total_cost": 0.03, "storage_cost": 0.15,
+    "inet_down_cost": 0.01, "inet_up_cost": 0.02
+  }],
+  "create": {"success": true, "new_contract": 1544},
+  "instance": {
+    "id": 1544, "machine_id": 4321, "label": "", "ssh_host":"ssh12.example.invalid",
+    "ssh_port":19222, "actual_status":"running", "intended_status":"running",
+    "gpu_name": "RTX 4090", "num_gpus": 2, "gpu_ram":24576, "dph_total":0.45,
+    "extra_env":[["SENSITIVE_EXAMPLE","fixture-only"]], "jupyter_token":"fixture-only"
+  }
+}

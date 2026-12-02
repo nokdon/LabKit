@@ -1,0 +1,11 @@
+name: remote_gpu_placement
+entrypoint: examples/remote_gpu_probe.py
+parameters: {framework: jax}
+seeds: [7, 11]
+env:
+  JAX_PLATFORMS: cuda
+  JAX_ENABLE_X64: "true"
+  XLA_PYTHON_CLIENT_PREALLOCATE: "false"
+resources: {gpus: 1, max_parallel: 2, slots_per_gpu: 1, gpu_memory_mb: 256, allow_cpu_fallback: false}
+metrics: [sum_squares]
+artifacts: [placements.json]

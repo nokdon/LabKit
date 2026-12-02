@@ -109,12 +109,17 @@ def _persist_config(path: Path, body: bytes) -> None:
 
 
 def submit(
-    project: Path, configs: Iterable[dict], *, parent_run: str | None = None
+    project: Path,
+    configs: Iterable[dict],
+    *,
+    parent_run: str | None = None,
+    _remote: dict | None = None,
 ) -> str:
     """Atomically publish a batch; repeating submission intentionally creates new IDs."""
     from .config import ConfigError, plan
 
-    batch = uuid.uuid4().hex
+    batch = uuid.uuid4().hex if _remote is None else _remote["batch_id"]
+    source = project if _remote is None else _remote["source"]
     rows = []
     batch_limit = None
     # Validate the entire incoming iterable before publishing files or queue rows.
@@ -129,7 +134,7 @@ def submit(
                 f"resolved run {index} contains unexpanded experiment design fields"
             )
         design = {k: v for k, v in config.items() if k != "seed"}
-        validated = next(plan({**design, "seeds": [config["seed"]]}, project).runs())
+        validated = next(plan({**design, "seeds": [config["seed"]]}, source).runs())
         if config.keys() != validated.keys() or config != validated:
             raise ConfigError(
                 f"run {index} must be fully resolved; use plan(...).runs()"
@@ -143,7 +148,7 @@ def submit(
         body = json.dumps(config, allow_nan=False, sort_keys=True, indent=2) + "\n"
         rows.append(
             (
-                uuid.uuid4().hex,
+                uuid.uuid4().hex if _remote is None else _remote["run_ids"][index],
                 batch,
                 config["name"],
                 config["seed"],
@@ -161,17 +166,106 @@ def submit(
     if parent_run is not None:
         with _connection(project) as db:
             _row(db, parent_run)
-    for row in rows:
-        folder = _base(project) / "runs" / row[0]
-        folder.mkdir(mode=0o700)
-        _persist_config(folder / "config.json", row[5].encode())
+    if _remote is None:
+        for row in rows:
+            folder = _base(project) / "runs" / row[0]
+            folder.mkdir(mode=0o700)
+            _persist_config(folder / "config.json", row[5].encode())
     with _connection(project, write=True) as db:
+        if _remote is not None:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS ssh_batches("
+                "batch_id TEXT PRIMARY KEY, snapshot TEXT NOT NULL, "
+                "manifest TEXT NOT NULL, jobs INTEGER NOT NULL, admit_before REAL)"
+            )
+            if "admit_before" not in {
+                r[1] for r in db.execute("PRAGMA table_info(ssh_batches)")
+            }:
+                db.execute("ALTER TABLE ssh_batches ADD COLUMN admit_before REAL")
+            prior = db.execute(
+                "SELECT snapshot,jobs,admit_before FROM ssh_batches WHERE batch_id=?",
+                (batch,),
+            ).fetchone()
+            present = db.execute(
+                "SELECT id,digest FROM runs WHERE batch_id=? ORDER BY rowid", (batch,)
+            ).fetchall()
+            if prior is not None or present:
+                if (
+                    prior is None
+                    or tuple(prior)
+                    != (
+                        _remote["snapshot"],
+                        _remote["jobs"],
+                        _remote.get("admit_before"),
+                    )
+                    or [tuple(r) for r in present] != [(r[0], r[6]) for r in rows]
+                ):
+                    raise ValueError(
+                        "Remote batch ID is already bound to another request"
+                    )
+                return batch
+            db.execute(
+                "INSERT INTO ssh_batches(batch_id,snapshot,manifest,jobs,admit_before) VALUES (?,?,?,?,?)",
+                (
+                    batch,
+                    _remote["snapshot"],
+                    json.dumps(_remote["manifest"], sort_keys=True),
+                    _remote["jobs"],
+                    _remote.get("admit_before"),
+                ),
+            )
+            for row in rows:
+                if db.execute("SELECT 1 FROM runs WHERE id=?", (row[0],)).fetchone():
+                    raise ValueError(
+                        "Remote run ID already belongs to another submission"
+                    )
+                folder = _attempt_dir(project, row[0], 1).parents[1]
+                folder.mkdir(mode=0o700, exist_ok=True)
+                path = folder / "config.json"
+                if path.exists():
+                    # A dead submitter can leave an intact config before the DB commit.
+                    from .tracking import _plain_reader
+
+                    with _plain_reader(path) as stream:
+                        if stream.read(len(row[5].encode()) + 1) != row[5].encode():
+                            raise ValueError(
+                                "Orphan run config conflicts with remote submission"
+                            )
+                else:
+                    tmp = folder / (".config-" + uuid.uuid4().hex)
+                    try:
+                        _persist_config(tmp, row[5].encode())
+                        os.link(tmp, path)
+                        from .tracking import _fsync_dir
+
+                        _fsync_dir(folder)
+                    finally:
+                        tmp.unlink(missing_ok=True)
         db.executemany(
             "INSERT INTO runs(id,batch_id,name,seed,parent_run,config,digest,state,"
             "created_at,retries_left) VALUES(?,?,?,?,?,?,?,?,?,?)",
             rows,
         )
     return batch
+
+
+def _ssh_batch(db: sqlite3.Connection, batch: str):
+    if not db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='ssh_batches'"
+    ).fetchone():
+        return None
+    return db.execute("SELECT * FROM ssh_batches WHERE batch_id=?", (batch,)).fetchone()
+
+
+def _expire_remote_admissions(db: sqlite3.Connection) -> None:
+    if db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='ssh_batches'"
+    ).fetchone():
+        db.execute(
+            "UPDATE runs SET state='CANCELLED',finished_at=?,error=? WHERE state='QUEUED' "
+            "AND batch_id IN (SELECT batch_id FROM ssh_batches WHERE admit_before<=?)",
+            (_now(), "Remote admission authorization expired", time.time()),
+        )
 
 
 def _row(db: sqlite3.Connection, run_id: str) -> sqlite3.Row:
@@ -289,7 +383,22 @@ def retry(project: Path, run_id: str, *, resume: str | None = None) -> None:
             raise ValueError(f"No registered checkpoint named {resume!r}")
     with _connection(project, write=True) as db:
         # A concurrent retry/finish must not accidentally requeue a newer attempt.
+        if (
+            db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='remote_imports'"
+            ).fetchone()
+            and db.execute(
+                "SELECT 1 FROM remote_imports WHERE run_id=?", (run_id,)
+            ).fetchone()
+        ):
+            raise ValueError(
+                "Imported remote attempts cannot be retried on the local queue"
+            )
         row = _row(db, run_id)
+        if _ssh_batch(db, row["batch_id"]) is not None:
+            raise ValueError(
+                "SSH-hosted attempts require a coordinated remote submission"
+            )
         if row["state"] != info["state"] or row["finished_at"] != info["finished_at"]:
             raise ValueError("Run changed during retry; inspect current state")
         db.execute(
@@ -495,6 +604,7 @@ def _dispatch(
     selected: str | None = None,
 ) -> subprocess.Popen | None:
     with _connection(project, write=True) as db:
+        _expire_remote_admissions(db)
         active = db.execute(
             "SELECT r.batch_id,a.resources FROM attempts a JOIN runs r ON r.id=a.run_id "
             "WHERE a.state='RUNNING'"

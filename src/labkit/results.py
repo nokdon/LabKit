@@ -78,6 +78,8 @@ def execution_profile(env: dict) -> dict:
         for k, v in env["execution_variables"].items()
         if k != "CUDA_VISIBLE_DEVICES"
     }
+    if "remote_snapshot" in env:
+        profile["remote_snapshot"] = env["remote_snapshot"]
     devices = assigned.get("inventory", [])
     profile["gpu_models"] = [d["name"] for d in devices]
     profile["gpu_drivers"] = [d.get("driver_version") for d in devices]
@@ -157,6 +159,9 @@ def batch_analysis(
 ) -> dict:
     from .statistics import summarize
 
+    from .remote import require_complete_batch
+
+    require_complete_batch(project, batch_id)
     step = _step(step)
     rows = execution.list_runs(project, batch_id)
     if not rows:

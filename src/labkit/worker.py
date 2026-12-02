@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -51,11 +52,12 @@ class LocalExecutor:
         env: dict,
         folder: Path,
     ) -> tuple[str, str | None, int]:
-        work = (project / config["working_dir"]).resolve()
+        source = run.get("_source_project", project)
+        work = (source / config["working_dir"]).resolve()
         script = (work / config["entrypoint"]).resolve()
         if (
-            not work.is_relative_to(project)
-            or not script.is_relative_to(project)
+            not work.is_relative_to(source)
+            or not script.is_relative_to(source)
             or not script.is_file()
         ):
             raise ValueError(
@@ -100,7 +102,12 @@ class LocalExecutor:
             start = time.monotonic()
             deadline = None if config["timeout"] is None else start + config["timeout"]
             reason = None
-            if not cancelled:
+            if (
+                run.get("_admit_before") is not None
+                and time.time() >= run["_admit_before"]
+            ):
+                reason = "Remote admission authorization expired before script launch"
+            elif not cancelled:
                 os.write(write_end, b"x")
             else:
                 reason = "Cancellation requested before script launch"
@@ -160,6 +167,7 @@ def supervise(
         ):
             return  # Scheduler died before committing the claim or assignment changed.
         run = dict(queue._row(db, run_id))
+        remote = queue._ssh_batch(db, run["batch_id"])
     state, reason, code = "FAILED", None, None
     try:
         config = queue._config(run, project)
@@ -168,9 +176,28 @@ def supervise(
         folder.mkdir(parents=True, exist_ok=False)
         config_file = folder.parents[1] / "config.json"
         evidence = folder / "environment.json"
-        tracking.write_json(
-            evidence, tracking.capture_environment(project, config, assigned)
-        )
+        source = project
+        if remote is not None:
+            from . import snapshots
+
+            manifest = json.loads(remote["manifest"])
+            frozen = snapshots.materialize(project, manifest, remote["snapshot"])
+            # A common script writes relative scratch files and then removes
+            # them. Give every attempt its own directory and independent inodes
+            # even on hosts where the researcher logs in as root.
+            source = folder / "workspace"
+            source.mkdir(mode=0o700)
+            for entry in manifest["files"]:
+                target = source / entry["path"]
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(tracking.owned_path(frozen, entry["path"]), target)
+            snapshots.verify_selected(source, manifest)
+            run["_source_project"] = source
+            run["_admit_before"] = remote["admit_before"]
+        captured = tracking.capture_environment(source, config, assigned)
+        if remote is not None:
+            captured["remote_snapshot"] = remote["snapshot"]
+        tracking.write_json(evidence, captured)
         with tracking._plain_reader(evidence) as stream:
             original_environment = hashlib.file_digest(stream, "sha256").digest()
         if "admission_error" in assigned:
@@ -179,7 +206,7 @@ def supervise(
         # Clear any parent LabKit session before exporting this attempt's identity.
         env = {k: v for k, v in env.items() if not k.startswith("LABKIT_")}
         env.update(config["env"])
-        if config["source_files"]:
+        if config["source_files"] or remote is not None:
             # Timestamp-based bytecode caches can match a same-size edit in the
             # same second. Keep opted-in source evidence consistent with imports,
             # including imports in the researcher's own Python subprocesses.
@@ -207,6 +234,8 @@ def supervise(
         )
         if state == "SUCCEEDED":
             queue._config(run, project)
+            if remote is not None:
+                snapshots.verify_selected(source, manifest)
             with tracking._plain_reader(evidence) as stream:
                 if (
                     hashlib.file_digest(stream, "sha256").digest()

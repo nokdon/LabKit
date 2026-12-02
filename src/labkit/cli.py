@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 from . import config, execution, resources, results
+from . import backends, remote, remote_cli, vast_cli
 
 
 def emit(value):
@@ -29,6 +30,8 @@ def parser() -> argparse.ArgumentParser:
         help="research project root (default: current directory)",
     )
     sub = root.add_subparsers(dest="command", required=True)
+    remote_cli.add_parser(sub)
+    vast_cli.add_parser(sub)
     sub.add_parser("init", help="initialize a project-local queue")
     sub.add_parser(
         "doctor", help="inspect interpreter, storage and optional GPU support"
@@ -41,6 +44,12 @@ def parser() -> argparse.ArgumentParser:
             else "submit a design and execute its runs",
         )
         p.add_argument("spec", type=Path, help="YAML file, relative to the project")
+        p.add_argument("--backend", choices=tuple(backends.SUPPORTED))
+        p.add_argument("--profile", help="name in project labkit.profiles.json")
+        p.add_argument(
+            "--submission-id",
+            help="stable 32-hex remote submission ID for idempotent retry",
+        )
         p.add_argument(
             "--max-runs",
             default=config.DEFAULT_LIMIT,
@@ -282,7 +291,11 @@ def _batch_status(
 def dispatch(args) -> int:
     project = args.project.resolve(strict=True)
     cmd = args.command
-    if cmd == "init":
+    if cmd in ("backend", "remote"):
+        emit(remote_cli.dispatch(project, args))
+    elif cmd == "cloud":
+        return vast_cli.dispatch(project, args)
+    elif cmd == "init":
         execution.initialize(project)
         emit({"project": str(project), "storage": ".labkit"})
     elif cmd in ("doctor", "gpu"):
@@ -303,6 +316,13 @@ def dispatch(args) -> int:
         return int(cmd == "gpu" and bool(problem))
     elif cmd in ("validate", "run", "sweep"):
         design = config.load(project / args.spec, project)
+        route = args.backend or design.execution.get("backend", "local")
+        profile = args.profile or (
+            design.execution.get("profile") if route != "local" else None
+        )
+        target = backends.executor(project, route, profile)
+        if route == "local" and args.submission_id:
+            raise ValueError("--submission-id applies to remote backends")
         if args.preview or cmd == "validate" or args.dry_run:
             out = {
                 "name": design.base["name"],
@@ -311,6 +331,20 @@ def dispatch(args) -> int:
             }
             if args.preview:
                 out["runs"] = list(design.runs(max_runs=args.max_runs))
+            if route != "local":
+                width = getattr(args, "jobs", None)
+                out.update(
+                    remote.prepare(
+                        project,
+                        design.runs(max_runs=args.max_runs),
+                        backend=route,
+                        name=profile,
+                        jobs=design.base["resources"]["max_parallel"]
+                        if width is None
+                        else width,
+                        dry_run=True,
+                    )
+                )
             emit(out)
         else:
             jobs = (
@@ -324,23 +358,34 @@ def dispatch(args) -> int:
                 raise ValueError(
                     f"planned {design.count} exceeds --max-runs {args.max_runs}"
                 )
-            batch = execution.submit(project, design.runs(max_runs=args.max_runs))
-            if args.enqueue:
-                emit({"batch_id": batch, "planned": design.count})
+            data = target.submit(
+                design.runs(max_runs=args.max_runs),
+                jobs=jobs,
+                enqueue=args.enqueue or route == "local",
+                submission_id=args.submission_id,
+            )
+            if route != "local":
+                emit(data)
+            elif args.enqueue:
+                emit({"batch_id": data["batch_id"], "planned": design.count})
             else:
                 print(
-                    f"Submitted {design.count} runs in batch {batch}",
+                    f"Submitted {design.count} runs in batch {data['batch_id']}",
                     file=sys.stderr,
                     flush=True,
                 )
-                execution.drain(project, batch_id=batch, jobs=jobs)
-                return _batch_status(project, batch)
+                execution.drain(project, batch_id=data["batch_id"], jobs=jobs)
+                return _batch_status(project, data["batch_id"])
     elif cmd in ("status", "queue"):
         rows = execution.list_runs(project, args.batch)
+        tracked = remote.list_jobs(project, args.batch)
+        if tracked:
+            ids = {r["id"] for r in tracked}
+            rows = [r for r in rows if r["id"] not in ids] + tracked
         emit(
             rows
             if cmd == "status"
-            else [row for row in rows if row["state"] in ("QUEUED", "RUNNING")]
+            else [row for row in rows if row["state"] not in remote.TERMINAL]
         )
     elif cmd == "work":
         if args.batch and not execution.list_runs(project, args.batch):
@@ -357,11 +402,27 @@ def dispatch(args) -> int:
     elif cmd == "recover":
         emit({"interrupted": execution.recover(project)})
     elif cmd == "inspect":
-        emit(execution.inspect_run(project, args.run_id))
+        if remote.find_job(project, args.run_id):
+            cached = next(
+                j for j in remote.list_jobs(project) if j["id"] == args.run_id
+            )
+            if cached["sync"] == "VERIFIED":
+                emit({**execution.inspect_run(project, args.run_id), "remote": cached})
+            else:
+                emit(cached)
+        else:
+            emit(execution.inspect_run(project, args.run_id))
     elif cmd == "verify":
         from . import tracking
 
         run = execution.inspect_run(project, args.run_id)
+        if remote.record_origin(project, run) == "import":
+            from .remote_evidence import verify_import
+
+            history = verify_import(project, run["id"])
+            if args.attempt is None and run["state"] != "SUCCEEDED":
+                emit({**history, "scope": "imported terminal history"})
+                return 0
         folder = results.attempt_path(project, run, args.attempt)
         attempt = next(a for a in run["attempts"] if a["number"] == int(folder.name))
         if attempt["state"] != "SUCCEEDED":
@@ -378,11 +439,24 @@ def dispatch(args) -> int:
             }
         )
     elif cmd == "logs":
-        _logs(project, args)
+        if remote.find_job(project, args.run_id) and not any(
+            j["id"] == args.run_id and j["sync"] == "VERIFIED"
+            for j in remote.list_jobs(project)
+        ):
+            remote_cli.print_logs(project, args)
+        else:
+            _logs(project, args)
     elif cmd == "cancel":
-        execution.cancel(project, args.run_id)
-        emit(execution.inspect_run(project, args.run_id))
+        if remote.find_job(project, args.run_id):
+            emit(remote.cancel(project, args.run_id))
+        else:
+            execution.cancel(project, args.run_id)
+            emit(execution.inspect_run(project, args.run_id))
     elif cmd == "retry":
+        if remote.find_job(project, args.run_id):
+            raise ValueError(
+                "remote job cannot be retried on the laptop; submit a new explicit remote experiment"
+            )
         execution.retry(project, args.run_id, resume=args.resume)
         if not args.enqueue:
             execution.drain(project, run_id=args.run_id)
@@ -390,12 +464,21 @@ def dispatch(args) -> int:
         emit(run)
         return int(not args.enqueue and run["state"] != "SUCCEEDED")
     elif cmd == "reproduce":
+        if remote.find_job(project, args.run_id):
+            raise ValueError(
+                "remote evidence cannot be reproduced implicitly on the laptop; explicitly submit the versioned study"
+            )
         original = execution.inspect_run(project, args.run_id)
         if original["state"] != "SUCCEEDED":
             raise ValueError(
                 "reproduce requires a completed successful run; use retry for stopped runs"
             )
         from . import tracking
+
+        if remote.record_origin(project, original) != "local":
+            raise ValueError(
+                "remote execution provenance requires an explicit remote submission"
+            )
 
         # Original version-1 histories can seed a fresh run, but cannot supply
         # verified parent measurements for a comparison.
