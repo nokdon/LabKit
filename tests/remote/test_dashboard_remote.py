@@ -54,6 +54,9 @@ def test_dashboard_cached_observation_and_complete_paired_cohort(tmp_path, monke
     remote.sync(project, left)
     remote.sync(project, right)
     unsynced = [row["id"] for row in records if row["seed"] == 9]
+    lost, sibling = unsynced
+    observed_at = {r["id"]: r["observed_at"] for r in records}
+    assert all(observed_at.values())
     query = {
         "left": left,
         "right": right,
@@ -69,7 +72,7 @@ def test_dashboard_cached_observation_and_complete_paired_cohort(tmp_path, monke
 
         offline.setattr(remote, "_connection", unavailable)
         with pytest.raises(ConnectionError):
-            remote.status(project, unsynced[0])
+            remote.status(project, lost)
 
         def unexpected(*args, **kwargs):
             pytest.fail("read-only dashboard attempted to contact the host or provider")
@@ -79,18 +82,31 @@ def test_dashboard_cached_observation_and_complete_paired_cohort(tmp_path, monke
         overview = dashboard.overview(project)
         assert len(overview["runs"]) == 4 and overview["counts"] == {
             "SUCCEEDED": 2,
-            "UNKNOWN": 2,
+            "UNKNOWN": 1,
+            "AWAITING_SYNC": 1,
         }
         assert all(
             r["backend"] == "ssh" and r["tags"] == ["reference"]
             for r in overview["runs"]
         )
-        detail = dashboard.run_detail(project, unsynced[0])
+        assert {r["id"]: (r["state"], r["connection"]) for r in overview["runs"]} == {
+            left: ("SUCCEEDED", "REACHABLE"),
+            right: ("SUCCEEDED", "REACHABLE"),
+            lost: ("UNKNOWN", "UNREACHABLE"),
+            sibling: ("AWAITING_SYNC", "REACHABLE"),
+        }
+        sibling_detail = dashboard.run_detail(project, sibling)
+        assert (
+            sibling_detail["cached_only"]
+            and sibling_detail["remote"]["observed_at"] == observed_at[sibling]
+        )
+        assert sibling_detail["remote"]["remote_state"] == "SUCCEEDED"
+        detail = dashboard.run_detail(project, lost)
         dashboard._check_browser_numbers(detail)
         seen = detail["remote"]
         assert (
             detail["cached_only"]
-            and seen["observed_at"]
+            and seen["observed_at"] == observed_at[lost]
             and seen["connection"] == "UNREACHABLE"
         )
         assert (
@@ -110,6 +126,13 @@ def test_dashboard_cached_observation_and_complete_paired_cohort(tmp_path, monke
         with pytest.raises(ValueError, match="frozen design"):
             dashboard.run_detail(project, unsynced[0])
         remote._update(project, "UPDATE jobs SET seed=9 WHERE id=?", (unsynced[0],))
+    refreshed_sibling = remote.status(project, sibling)
+    assert refreshed_sibling["connection"] == "REACHABLE"
+    assert refreshed_sibling["state"] == "AWAITING_SYNC"
+    assert refreshed_sibling["observed_at"] != observed_at[sibling]
+    lost_detail = dashboard.run_detail(project, lost)
+    assert lost_detail["remote"]["observed_at"] == observed_at[lost]
+    assert lost_detail["remote"]["connection"] == "UNREACHABLE"
     for rid in unsynced:
         remote.sync(project, rid)
     paired = dashboard._response(project, "/api/pairs", query)
