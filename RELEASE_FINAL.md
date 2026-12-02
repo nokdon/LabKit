@@ -24,7 +24,9 @@ The installed 0.2.0 wheel read an actual 0.1.0 project, refused its unbound lega
 | 3.12.12 | 266 | 0 | 0 | 395.28 s |
 | 3.13.7 | 266 | 0 | 0 | 384.53 s |
 
-The suite ran against the non-editable 0.2.0 wheel from outside the source directory. The SSH tests used the same wheel in a separate minimal host environment with real OpenSSH. The complete suite includes the previous scientific and provenance regressions, file corruption, simulated multi-GPU scheduling, and provider financial safety. `pip check` passed. The tested wheel SHA-256 is `bc7c89227783a147863bae640cf743af559ad9d763d27cc06cc46dfaa64fbb8c`. GitHub Actions passed on the pushed baseline. The final candidate awaits hosted CI after an authorized push.
+The suite ran against the non-editable 0.2.0 wheel from outside the source directory. The SSH tests used the same wheel in a separate minimal host environment with real OpenSSH. The complete suite includes the previous scientific and provenance regressions, file corruption, simulated multi-GPU scheduling, and provider financial safety. `pip check` passed. The tested wheel SHA-256 is `bc7c89227783a147863bae640cf743af559ad9d763d27cc06cc46dfaa64fbb8c`.
+
+The hosted `v0.2.0` tag resolves to `6a31d6f213832317d7b97d71d2087dbb0a9ba291`. The GitHub Actions run triggered by that tag passed on Python 3.11, 3.12 and 3.13, including the full pytest suite and the CPU example. A development branch push also passed all three jobs on the same commit. [Tagged CI run](https://github.com/nokdon/LabKit/actions/runs/46988520777) · [Development branch CI run](https://github.com/nokdon/LabKit/actions/runs/46988094969)
 
 ## Analytical study
 
@@ -68,6 +70,6 @@ For a dedicated Vast instance, keep the independent provider console open, colle
 
 ## Release preparation
 
-The development branch contains the release candidate and fast-forwards the checked GitHub main commit. The prepared release tag is `v0.2.0` and the release notes are ready. Keep publication on hold until hosted CI runs against the exact release commit. Feature work is frozen.
+The release commit entered `main` by fast-forward from `develop/0.2-remote-compute`. This report records the hosted CI result in a documentation follow-up on `main`. Feature work is frozen. Vast.ai and Modal remain experimental until real-provider acceptance is completed.
 
 Install from the source archive with `python -m pip install '.[analysis]'` or install the 0.2.0 wheel in an isolated Linux Python environment. Run the existing CPU example first. Use the same wheel on both ends for SSH. [Start here](START_HERE.md) · [Release notes](RELEASE_NOTES_0.2.0.md) · [Known limits](KNOWN_LIMITATIONS.md)
