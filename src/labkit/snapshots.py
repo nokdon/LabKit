@@ -48,6 +48,37 @@ _CREDENTIAL_URL = re.compile(rb"(?:https?|ssh)://[^\s/@:]{1,256}:[^\s/@]{1,256}@
 _SECRET_LITERAL = re.compile(
     rb"""(?ix)(?<![a-z0-9_])(?:[a-z0-9_]*(?:api_key|access_token|secret_key|private_key|password|passwd|passphrase)|credentials?)["']?\s*[:=]\s*["'][^"'\s]"""
 )
+_CONFIG_SUFFIXES = {
+    ".cfg",
+    ".conf",
+    ".ini",
+    ".json",
+    ".properties",
+    ".toml",
+    ".yaml",
+    ".yml",
+}
+_CONFIG_ASSIGNMENT = re.compile(
+    rb"""(?im)(?:^|[,{])[ \t]*(?:export[ \t]+)?["']?"""
+    rb"""(?:[a-z0-9_.-]*(?:password|passwd|passphrase|api[_-]?key|access[_-]?key|"""
+    rb"""secret[_-]?key|private[_-]?key|[_-]token)|token|secret|credentials?)"""
+    rb"""["']?[ \t]*[:=][ \t]*([^#;,\r\n]+)"""
+)
+_VARIABLE_REFERENCE = re.compile(
+    rb"\$(?:[a-zA-Z_][a-zA-Z0-9_]*|\{[a-zA-Z_][a-zA-Z0-9_]*\})"
+)
+
+
+def _check_settings(data: bytes) -> None:
+    for match in _CONFIG_ASSIGNMENT.finditer(data):
+        value = match[1].strip()
+        reference = _VARIABLE_REFERENCE.fullmatch(value) or (
+            value.endswith(b"}") and _VARIABLE_REFERENCE.fullmatch(value[:-1])
+        )
+        if value and not reference:
+            raise ValueError(
+                "selected settings contain a sensitive credential assignment"
+            )
 
 
 def canonical(value: object) -> bytes:
@@ -123,7 +154,13 @@ def _size(n: int) -> int:
 
 
 def _persist_blob(
-    root: Path, stream: BinaryIO, size: int, expected: str | None, *, save: bool
+    root: Path,
+    stream: BinaryIO,
+    size: int,
+    expected: str | None,
+    *,
+    save: bool,
+    inspect_settings: bool = False,
 ) -> str:
     """Stream, verify and atomically install one blob without replacing existing data."""
     _size(size)
@@ -141,6 +178,8 @@ def _persist_blob(
             if count > size:
                 raise ValueError("snapshot stream exceeds declared file size")
             _check_data(tail + block)
+            if inspect_settings:
+                _check_settings(tail + block)
             tail = (tail + block)[-1024:]
             checksum.update(block)
             if stage:
@@ -216,7 +255,12 @@ def build(
         with tracking._plain_reader(path) as src:
             size = os.fstat(src.fileno()).st_size
             sha = _persist_blob(
-                project / ".labkit" / "remote", src, size, None, save=cache
+                project / ".labkit" / "remote",
+                src,
+                size,
+                None,
+                save=cache,
+                inspect_settings=path.suffix.lower() in _CONFIG_SUFFIXES,
             )
         records.append(dict(path=name, role=role, sha256=sha, size=size))
     manifest = dict(

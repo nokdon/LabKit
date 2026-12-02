@@ -324,3 +324,28 @@ def test_repeated_full_sync_rechecks_imported_admission_rows(tmp_path, remote_re
         db.execute("UPDATE attempts SET worker_pid=worker_pid+1 WHERE number=1")
     with pytest.raises(ValueError, match="admission|history|previously|imported"):
         evidence.sync(local, **args)
+
+
+def test_unquoted_configuration_credentials_are_rejected_before_blob_publication(
+    tmp_path,
+):
+    project = tmp_path / "project"
+    configs = _design(project)
+    for name, value in [
+        ("client.ini", "[account]\npassword = synthetic-placeholder\n"),
+        ("settings.yaml", "oauth_token: synthetic-placeholder\n"),
+        ("flow.yml", "service: {port: 42, api_key: synthetic-placeholder}\n"),
+        ("research.conf", "AWS_SECRET_ACCESS_KEY=synthetic-placeholder\n"),
+        ("research.properties", "api-key: synthetic-placeholder\n"),
+    ]:
+        body = value.encode()
+        (project / name).write_bytes(body)
+        with pytest.raises(ValueError, match="credential"):
+            snapshots.build(project, configs, inputs=[name])
+        assert not snapshots.blob_path(
+            project / ".labkit/remote", hashlib.sha256(body).hexdigest()
+        ).exists()
+    (project / "settings.yaml").write_text(
+        "token_count: 10\nlearning_rate: 0.005\nmax_tokens: 512\n"
+    )
+    assert snapshots.build(project, configs, files=["settings.yaml"])["files"]
