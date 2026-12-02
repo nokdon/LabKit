@@ -1,5 +1,9 @@
 # Development status
 
+## 0.2.0 final release candidate
+
+Feature freeze. The installed 0.2.0 wheel passed all 266 regressions with zero skips on each of CPython 3.11.14, 3.12.12 and 3.13.7. The physical single-GPU probe and authenticated loopback SSH reproduced the exact values for both seeds. The tested Linux workflow is ready for local use and SSH after host qualification. Vast.ai and Modal remain experimental for paid work. Actual provider acceptance awaits a specific authorized resource and budget. The rollout, evidence and publication gate are in [final release acceptance](RELEASE_FINAL.md).
+
 ## 0.2 remote compute development · 2026-12-02
 
 Branch `develop/0.2-remote-compute` starts at `9097b36`. The unmodified suite passed all 181 tests in 46.16 seconds. The [baseline GitHub Actions run](https://github.com/nokdon/LabKit/actions/runs/46974492315) succeeded. Development uses an independent laptop-side journal, one remote queue per host resource domain, verified content-addressed snapshots and import of individual terminal records into the existing scientific store. A separate financial ledger governs owned Vast rentals.

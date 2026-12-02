@@ -5,7 +5,7 @@ import json
 
 def add_parser(providers):
     parser = providers.add_parser(
-        "modal", help="authorize and reconcile a pre-existing Modal Sandbox environment"
+        "modal", help="manage experimental Modal Sandbox batches and authorizations"
     )
     actions = parser.add_subparsers(dest="modal_action", required=True)
     actions.add_parser("leases", help="inspect the local cost ledger")

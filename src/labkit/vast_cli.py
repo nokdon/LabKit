@@ -21,7 +21,7 @@ def add_parser(subparsers):
 
     modal_cli.add_parser(providers)
     provider = providers.add_parser(
-        "vast", help="manage Vast.ai on-demand rental authorizations"
+        "vast", help="manage experimental Vast.ai rental authorizations"
     )
     commands = provider.add_subparsers(dest="vast_action", required=True)
     offers = commands.add_parser(

@@ -82,6 +82,8 @@ For a paid server selected and rented independently, an SSH profile also works. 
 
 ## Retention and recovery limits
 
+Before upgrading an SSH client or host from the 0.2 development build, finish and fully sync its outstanding batches using the original matching builds. Upgrade the laptop and host together for new work. Keep the original wheel and quiescent project backup for unfinished development batches. A development manifest continues to identify its original runtime. Apply the same rule to outstanding Modal plans and use an image with the stable build for new batches.
+
 Retain the remote root until you have synced, verified and backed up all intended records, including failed attempts. LabKit never purges its remote run files or checkpoints automatically. Keep the laptop's complete quiescent project together, including its hidden queue, remote catalog, financial records and content stores. A missing queue identity, divergent admission history, failed file verification or an unreachable server requires investigation. LabKit leaves the evidence visible and refuses to certify an incomplete transfer. Host loss can destroy scientific work that has never been synchronized.
 
 Each remote attempt has a private copy of the selected files in its working directory. Relative scratch filenames can be reused by independent runs. Register every output that needs to survive a host or instance deletion. Unregistered workspaces stay on the host. A full synchronization covers the original attempt metadata, console logs, SDK evidence and registered outputs. The paid destruction workflow also requires the operator to confirm they have preserved out-of-band files.

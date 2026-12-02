@@ -1,0 +1,13 @@
+name: analytical_acceptance
+description: Exact sum of (k + seed) squared for k from 1 through 16.
+entrypoint: examples/acceptance_gpu.py
+parameters: {terms: 16}
+seeds: [3, 11]
+resources:
+  gpus: 1
+  max_parallel: 2
+  slots_per_gpu: 1
+  allow_cpu_fallback: false
+metrics: [seed, sum_squares]
+artifacts: [result.json]
+checkpoints: [state.json]

@@ -15,7 +15,7 @@ from typing import BinaryIO
 from . import tracking
 
 PROTOCOL = 1
-PACKAGE_VERSION = "0.2.0.dev0"
+PACKAGE_VERSION = "0.2.0"
 _BLOCK = 1024 * 1024
 _HASH = re.compile(r"[a-f0-9]{64}")
 _EXCLUDED_COMPONENTS = {

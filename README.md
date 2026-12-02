@@ -4,7 +4,7 @@ LabKit runs researcher-defined Python experiments on a Linux workstation or serv
 
 **Release acceptance.** Independent testing found scientific and provenance defects in published 0.1.0. Use the corrected candidate for evaluation and consult the [acceptance decision and reproduction cases](RELEASE_ACCEPTANCE.md) before relying on results. Historical 0.1.0 records need separate review.
 
-The 0.2 development branch adds detachable SSH batches, verified result import and a separately authorized Vast.ai rental workflow. Consult the [0.2 backend acceptance decisions](RELEASE_ACCEPTANCE_0.2.md) before choosing a backend.
+Start with the local CPU walkthrough or qualify an existing Linux GPU server over SSH. Vast.ai rentals and Modal Sandboxes are experimental for paid work. [Start here](START_HERE.md) · [0.2.0 acceptance decisions](RELEASE_FINAL.md)
 
 ```bash
 python3 -m venv .venv

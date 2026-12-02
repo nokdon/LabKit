@@ -1,5 +1,7 @@
 # Using Vast.ai with LabKit
 
+**Experimental for paid execution.** See the [provider acceptance decision](RELEASE_FINAL.md).
+
 The `vast` execution backend runs experiments on an existing, running instance using the same snapshot, OpenSSH transport, remote queue and verified import as the SSH backend. Instance rental is a separate operation. You can use an instance that you rent manually. The implementation was exercised against documented request/response fixtures. A separate routing test paired an offline provider with a real, temporary loopback OpenSSH server. It rejected a mismatched provider endpoint, ran a CPU experiment, verified its seed-bound checkpoint and result, and checked cleanup eligibility after repeated synchronization. Paid marketplace and hosted GPU acceptance remain outstanding.
 
 ## Existing rented server
@@ -38,6 +40,25 @@ labkit verify RUN_ID
 ```
 
 For two concurrent experiments on a two-GPU instance, request one GPU per run, set `slots_per_gpu: 1` and `max_parallel: 2` under `resources`, and launch with `--jobs 2`. For one process using both devices request `gpus: 2`. Assert actual array or tensor placement in GPU-only code. Closing the submitting session leaves admitted remote work on the host. Resume from the same project with `labkit remote recover BATCH_ID`, then sync each completed run and verify. See [GPU execution](GPU_EXECUTION.md) and [remote recovery](REMOTE_EXECUTION.md).
+
+## Check a single-GPU quote without renting
+
+Use an existing, appropriately scoped provider credential for discovery. The installed CLI reads `VAST_API_KEY` from its invoking environment. The following search leaves the GPU model open. Its example qualification criteria are one GPU with at least 8192 MB VRAM, provider reliability of at least 0.99 and a 32 GB disk allocation.
+
+```sh
+labkit cloud vast offers --count 1 --vram-mb 8192 --reliability 0.99 --disk-gb 32
+```
+
+Among returned offers that meet your framework and driver requirements, compare the USD hourly `dph_total` numerically. Check bandwidth prices and image compatibility before selecting the lowest suitable quote. If no qualifying offer has complete prices, leave the plan unsubmitted. To inspect costs for a selected offer, replace `OFFER_ID` and `IMAGE_REFERENCE` below with its numeric ID and your prepared image.
+
+```sh
+labkit cloud vast plan --offer OFFER_ID --image IMAGE_REFERENCE --disk-gb 32 \
+  --seconds 900 --max-hourly-usd 0.40 --max-total-usd 0.75 --max-concurrent 1 \
+  --download-gb 10 --upload-gb 1 --reserve-usd 0.10
+labkit cloud vast provision PLAN_ID
+```
+
+These example limits request a 15-minute estimate, at most USD 0.40 per running hour, USD 0.75 estimated total and one concurrent paid resource. Adjust the traffic assumptions for the actual image, inputs and outputs. No authorization flag is present. The last command prints the local preview. Record the quote time, offer ID, GPU model/count, VRAM, reliability, quoted rates, estimated total and `PLANNED` state. At this point no instance exists from this plan and no cleanup is due. A quote verifies neither real GPU execution nor provider cleanup; the [financial guide](COST_CONTROLS.md) covers separately authorized rentals.
 
 ## Find or plan an instance
 

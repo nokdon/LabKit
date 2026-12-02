@@ -91,7 +91,7 @@ The first command previews offline. The second records the immutable plan locall
 
 ## Opt-in real-provider smoke test
 
-This procedure spends money. Only the researcher should run it, after checking the exact immutable plan, account tariffs, destination, credentials, storage budget and applicable provider charges. Choose a small CPU study with independent seeds, a known numerical result and a registered checkpoint. For the files above, the expected final metric is 6 for seed 3 and 66 for seed 11. The formula is `seed * (seed + 1) / 2`.
+This procedure spends money. Only the researcher should run it, after checking the exact immutable plan, account tariffs, destination, credentials, storage budget and applicable provider charges. The CPU example above yields 6 for seed 3 and 66 for seed 11. For GPU qualification, use an image with CUDA-enabled PyTorch, select one compatible GPU in the profile, and stage [the same GPU probe used over SSH](examples/acceptance_gpu.yaml). It yields 2456 for seed 3 and 6424 for seed 11. Use `checkpoints/seed.txt` for the CPU example and the checkpoint declared in the GPU probe for GPU qualification.
 
 ```bash
 labkit cloud modal authorize BATCH_ID --authorize-charge BATCH_ID --authorize-retained-storage
