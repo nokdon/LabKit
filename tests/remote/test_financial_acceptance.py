@@ -187,3 +187,56 @@ def test_rejected_redirect_to_managed_rental_does_not_block_its_cleanup(tmp_path
         outputs_reviewed=True,
     )
     assert removed["state"] == "DESTROYED"
+
+
+def test_vast_charge_attribution_complete_zero_missing_and_bad_page():
+    """Only the definite target's top-level USD sum can be reported."""
+    from urllib.parse import parse_qs, urlparse
+
+    class Billing(vast.VastAPI):
+        def __init__(self, pages):
+            self.pages = iter(pages)
+            self.requests = []
+
+        def _request(self, method, path, body=None):
+            assert method == "GET" and body is None
+            self.requests.append(parse_qs(urlparse(path).query))
+            return next(self.pages)
+
+    def row(source, amount):
+        return {
+            "source": f"instance-{source}",
+            "type": "instance",
+            "start": 100,
+            "end": 150,
+            "amount": amount,
+            "items": [{"amount": 9999, "source": "instance-27", "type": "gpu"}],
+        }
+
+    def page(records, total, token=None):
+        return {
+            "success": True,
+            "count": len(records),
+            "total": total,
+            "next_token": token,
+            "results": records,
+        }
+
+    first = page([row(29, "920")], 2, "next-page")
+    target = page([row(27, "0")], 2)
+    api = Billing([first, target])
+    assert api.charges(27, 100, 200) == "0"
+    assert api.requests[1]["after_token"] == ["next-page"]
+    assert json.loads(api.requests[0]["select_filters"][0])["day"] == {
+        "gte": 100,
+        "lte": 199,
+    }
+    assert Billing([page([row(29, "920")], 1)]).charges(27, 100, 200) is None
+    for wrong in [
+        page([], 2),
+        page([row(29, "920")], 2),
+        page([{**row(27, "0"), "start": 99}], 2),
+        page([{**row(27, "3"), "currency": "EUR"}], 2),
+    ]:
+        with pytest.raises(ValueError):
+            Billing([first, wrong]).charges(27, 100, 200)

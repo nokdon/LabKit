@@ -121,6 +121,18 @@ def test_laptop_disconnect_and_verified_local_analysis(lab):
         ok=False,
     ).returncode
     assert settled(project, b)["state"] == "AWAITING_SYNC"
+    assert cli(
+        project,
+        "remote",
+        "sync",
+        a,
+        "--attempt",
+        "99",
+        "--file",
+        "checkpoints/seed.txt",
+        ok=False,
+    ).returncode
+    assert cli(project, "inspect", b)["state"] == "AWAITING_SYNC"
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         list(pool.map(lambda rid: cli(project, "remote", "sync", rid), [b, b]))
     args = ["--method", "mean", "--metric", "energy", "--step", "0"]

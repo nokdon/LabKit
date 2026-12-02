@@ -9,7 +9,7 @@ import re
 import sqlite3
 import time
 import uuid
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 
 from . import execution, tracking
@@ -61,7 +61,7 @@ def _db(project, *, create=False):
         db.close()
 
 
-def profile(project, name, backend=None):
+def read_profile(project, name):
     if not isinstance(name, str) or not re.fullmatch(
         r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}", name
     ):
@@ -73,8 +73,17 @@ def profile(project, name, backend=None):
     profiles = tracking._json(body)
     if not isinstance(profiles, dict) or not isinstance(profiles.get(name), dict):
         raise ValueError(f"profile {name!r} is missing")
-    item = dict(profiles[name])
+    return dict(profiles[name])
+
+
+def profile(project, name, backend=None):
+    item = read_profile(project, name)
     kind = item.get("backend", "ssh")
+    if kind == "modal" and backend in (None, kind):
+        from . import modal_backend
+
+        validated = modal_backend.profile(project, name)
+        return kind, validated, item
     allowed = _LOCATOR | {"backend", "files", "dependencies", "inputs"}
     if kind == "vast":
         allowed |= {"instance_id", "authorize_existing_instance"}
@@ -121,6 +130,17 @@ def prepare(
 
     if type(jobs) is not int or not 1 <= jobs <= 65535:
         raise ValueError("remote jobs must be an integer from 1 through 65535")
+    if backend == "modal":
+        from . import modal_backend
+
+        return modal_backend.prepare(
+            project,
+            configs,
+            name=name,
+            jobs=jobs,
+            submission_id=submission_id,
+            dry_run=dry_run,
+        )
     kind, locator, item = profile(project, name, backend)
     configs = list(configs)
     if not configs:
@@ -262,6 +282,13 @@ def _connection(row, *, require_active=False):
 
 def doctor(project, name):
     kind, locator, item = profile(project, name)
+    if kind == "modal":
+        return {
+            "backend": kind,
+            "profile": name,
+            "configuration": locator,
+            "provider_contacted": False,
+        }
     transport = _connection(
         {
             "backend": kind,
@@ -307,22 +334,42 @@ def _session(project, row, transport):
 
 
 @contextmanager
-def _using(project, batch, *, launching=False):
-    with _lock(project, batch):
+def _using(project, batch, *, launching=False, run_id=None):
+    # After admission, each run's history advances independently. Transfers of
+    # large artifacts must not stall monitoring or cancellation of a sibling.
+    with ExitStack() as locks:
+        if run_id:
+            locks.enter_context(_lock(project, run_id, purpose="observe"))
+        if not run_id or _batch(project, batch)["phase"] != "ACCEPTED":
+            locks.enter_context(_lock(project, batch))
         row = _batch(project, batch)
-        try:
-            transport = _connection(row, require_active=launching)
-            yield row, _session(project, row, transport)
-        except (ConnectionError, TimeoutError, ValueError, OSError) as exc:
+
+        def report_connection(state):
             _update(
                 project,
-                "UPDATE jobs SET connection=?,updated=? WHERE batch=?",
-                (
-                    "UNREACHABLE" if isinstance(exc, OSError) else "ERROR",
-                    execution._now(),
-                    batch,
-                ),
+                "UPDATE jobs SET connection=?,updated=? WHERE id=?"
+                if run_id
+                else "UPDATE jobs SET connection=?,updated=? WHERE batch=?",
+                (state, execution._now(), run_id or batch),
             )
+
+        try:
+            if row["backend"] == "modal":
+                from . import modal_backend
+
+                transport = modal_backend.transport(
+                    project, row, require_active=launching
+                )
+            else:
+                transport = _connection(row, require_active=launching)
+            call = _session(project, row, transport)
+        except (OSError, ValueError) as exc:
+            report_connection("UNREACHABLE" if isinstance(exc, OSError) else "ERROR")
+            raise
+        try:
+            yield row, call
+        except (ConnectionError, TimeoutError):
+            report_connection("UNREACHABLE")
             raise
 
 
@@ -343,6 +390,8 @@ def send(project, batch):
     from . import snapshots
 
     cached = _batch(project, batch)
+    if cached["backend"] == "modal":
+        raise ValueError("use cloud modal authorize for a reviewed batch")
     jobs = list_jobs(project, batch)
     if cached["phase"] == "ACCEPTED":
         return {
@@ -546,7 +595,10 @@ def require_complete_batch(project, batch):
                 db.execute("SELECT id,sync FROM jobs WHERE batch=?", (batch,))
             )
     if planned is None:
-        if imported:
+        if imported or any(
+            record_origin(project, execution.inspect_run(project, rid)) == "import"
+            for rid in local_ids
+        ):
             raise ValueError(
                 "remote batch catalog missing; restore the complete project before analysis"
             )
@@ -577,6 +629,18 @@ def _expected(project, run_id):
 
 
 def _observe(project, row, call, run_id, ordinal):
+    try:
+        return _observe_run(project, row, call, run_id, ordinal)
+    except ValueError:
+        _update(
+            project,
+            "UPDATE jobs SET connection='ERROR',updated=? WHERE id=?",
+            (execution._now(), run_id),
+        )
+        raise
+
+
+def _observe_run(project, row, call, run_id, ordinal):
     key = {"run_id": run_id, "snapshot": row["snapshot"]}
     reply = call("status", key)
     run = reply.get("run", {})
@@ -628,20 +692,24 @@ def status(project, run_id):
     batch, ordinal = _expected(project, run_id)
     if _batch(project, batch)["phase"] in ("PREPARED", "ABORTED"):
         return next(j for j in list_jobs(project, batch) if j["id"] == run_id)
-    with _using(project, batch) as (row, call):
+    with _using(project, batch, run_id=run_id) as (row, call):
         _observe(project, row, call, run_id, ordinal)
     return next(j for j in list_jobs(project, batch) if j["id"] == run_id)
 
 
 def cancel(project, run_id):
     batch, ordinal = _expected(project, run_id)
+    if _batch(project, batch)["backend"] == "modal":
+        raise ValueError(
+            f"Modal cancellation affects the entire batch; review cloud modal cancel {batch}"
+        )
     with _lock(project, batch):
         if _batch(project, batch)["phase"] in ("PREPARED", "ABORTED"):
             raise ValueError(
                 "batch is staged locally; cancel the staged batch with remote abort-staged BATCH"
             )
         _update(project, "UPDATE jobs SET cancel=1 WHERE id=?", (run_id,))
-    with _using(project, batch) as (row, call):
+    with _using(project, batch, run_id=run_id) as (row, call):
         if row["phase"] == "PREPARED":
             raise ValueError(
                 "batch is staged locally; cancellation intent recorded; this batch cannot be dispatched"
@@ -657,7 +725,7 @@ def sync(project, run_id, *, selection=None, attempt=None):
     from . import remote_evidence
 
     batch, ordinal = _expected(project, run_id)
-    with _using(project, batch) as (row, call):
+    with _using(project, batch, run_id=run_id) as (row, call):
         key, run, config = _observe(project, row, call, run_id, ordinal)
         records = run["attempts"]
         if attempt is not None:
@@ -679,6 +747,12 @@ def sync(project, run_id, *, selection=None, attempt=None):
                 "get", {**key, "attempt": number, "path": path}, destination=destination
             )
 
+        if row["backend"] == "modal":
+            from .modal_backend import expected_runtime
+
+            runtime = expected_runtime(project, row)
+        else:
+            runtime = None
         try:
             outcome = remote_evidence.sync(
                 project,
@@ -690,6 +764,7 @@ def sync(project, run_id, *, selection=None, attempt=None):
                 descriptors=descriptors,
                 fetch=fetch,
                 selection=selection,
+                expected_runtime=runtime,
             )
         except ValueError:
             if not selection:
@@ -706,7 +781,7 @@ def sync(project, run_id, *, selection=None, attempt=None):
 
 def logs(project, run_id, *, stream="stdout", attempt=None, offset=0):
     batch, ordinal = _expected(project, run_id)
-    with _using(project, batch) as (row, call):
+    with _using(project, batch, run_id=run_id) as (row, call):
         key, run, _ = _observe(project, row, call, run_id, ordinal)
         if not run["attempts"]:
             return {
@@ -729,6 +804,10 @@ def logs(project, run_id, *, stream="stdout", attempt=None, offset=0):
 
 def recover(project, batch):
     row = _batch(project, batch)
+    if row["backend"] == "modal":
+        from . import modal_control
+
+        return modal_control.reconcile(project, batch)
     if row["phase"] in ("PREPARED", "ABORTED"):
         raise ValueError(
             "staged batch has never been sent; use remote dispatch explicitly"
@@ -741,7 +820,7 @@ def recover(project, batch):
         if job["cancel_requested"]:
             cancel(project, job["id"])
         else:
-            with _using(project, batch) as (row, call):
+            with _using(project, batch, run_id=job["id"]) as (row, call):
                 key, run, _ = _observe(project, row, call, job["id"], job["ordinal"])
                 if run["state"] not in TERMINAL and not cancellation_pending:
                     bounds = _financial_window(project, row, [j["id"] for j in jobs])
@@ -752,6 +831,10 @@ def recover(project, batch):
 
 
 def abort_staged(project, batch):
+    if _batch(project, batch)["backend"] == "modal":
+        raise ValueError(
+            "an unapproved Modal plan is inert; use cloud modal to manage an authorized Sandbox"
+        )
     with _lock(project, batch), _db(project) as db:
         changed = db.execute(
             "UPDATE batches SET phase='ABORTED' WHERE id=? AND phase='PREPARED'",

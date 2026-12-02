@@ -311,11 +311,14 @@ pre {
   background: #d6eae9;
   color: #075d5a;
 }
+.s-UNKNOWN,
 .s-FAILED,
 .s-INTERRUPTED {
   background: #fae3d8;
   color: #8b3c23;
 }
+.s-PREPARED,
+.s-AWAITING_SYNC,
 .s-QUEUED {
   background: #f7ecd5;
   color: #79510e;

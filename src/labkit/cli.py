@@ -294,6 +294,10 @@ def dispatch(args) -> int:
     if cmd in ("backend", "remote"):
         emit(remote_cli.dispatch(project, args))
     elif cmd == "cloud":
+        if args.provider == "modal":
+            from . import modal_cli
+
+            return modal_cli.dispatch(project, args)
         return vast_cli.dispatch(project, args)
     elif cmd == "init":
         execution.initialize(project)

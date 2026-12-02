@@ -17,6 +17,9 @@ def add_parser(subparsers):
         "cloud", help="inspect and authorize cloud infrastructure"
     )
     providers = cloud.add_subparsers(dest="provider", required=True)
+    from . import modal_cli
+
+    modal_cli.add_parser(providers)
     provider = providers.add_parser(
         "vast", help="manage Vast.ai on-demand rental authorizations"
     )
@@ -34,6 +37,14 @@ def add_parser(subparsers):
     )
     commands.add_parser(
         "leases", help="show local plans, outstanding charges and cleanup warnings"
+    )
+    usage = commands.add_parser(
+        "usage", help="record provider-reported USD for a dedicated rental"
+    )
+    usage.add_argument("plan_id")
+    usage.add_argument("--since", required=True, help="first UTC date, YYYY-MM-DD")
+    usage.add_argument(
+        "--until", required=True, help="exclusive UTC end date, YYYY-MM-DD"
     )
     plan = commands.add_parser(
         "plan", help="save a dry-run, single-use rental quote with caps"
@@ -147,6 +158,10 @@ def dispatch(project, args):
             )
         elif verb == "instances":
             result = vast.inventory(project, api)
+        elif verb == "usage":
+            result = vast.reported_usage(
+                project, api, args.plan_id, args.since, args.until
+            )
         elif verb == "plan":
             result = vast.plan(
                 project,

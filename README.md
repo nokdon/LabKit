@@ -4,6 +4,8 @@ LabKit runs researcher-defined Python experiments on a Linux workstation or serv
 
 **Release acceptance.** Independent testing found scientific and provenance defects in published 0.1.0. Use the corrected candidate for evaluation and consult the [acceptance decision and reproduction cases](RELEASE_ACCEPTANCE.md) before relying on results. Historical 0.1.0 records need separate review.
 
+The 0.2 development branch adds detachable SSH batches, verified result import and a separately authorized Vast.ai rental workflow. Consult the [0.2 backend acceptance decisions](RELEASE_ACCEPTANCE_0.2.md) before choosing a backend.
+
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
@@ -22,6 +24,8 @@ The example launches eight CPU runs. For a complete demonstration with actual re
 | Specify the exact design, seed sequence and size limit | [Configuration](CONFIGURATION.md) |
 | Integrate a Python script, log metrics or register a checkpoint | [Experiment SDK](EXPERIMENT_API.md) |
 | Assign NVIDIA devices or control memory policy | [GPU execution](GPU_EXECUTION.md) |
+| Submit a sweep on an existing Linux GPU server and reconnect | [Remote execution](REMOTE_EXECUTION.md) |
+| Inspect a Vast.ai offer, estimate cost or verify cleanup | [Provider guide](VAST_AI.md) · [Financial controls](COST_CONTROLS.md) |
 | Monitor logs, devices, trajectories and run history in a browser | [Dashboard](DASHBOARD.md) |
 | Inspect provenance, replay a configuration or verify saved outputs | [Reproducibility](REPRODUCIBILITY.md) |
 | Compute seed-level uncertainty or compare paired groups | [Statistical methods](STATISTICS.md) |
@@ -53,6 +57,6 @@ Files appear when produced. Inspect a run with `labkit inspect RUN_ID`. Run `lab
 
 ## Implementation and evidence
 
-Read the [architecture and upstream evaluation](ARCHITECTURE.md), [known limits](KNOWN_LIMITATIONS.md), [verification and benchmark report](FINAL_REPORT.md) and [contributor guide](CONTRIBUTING.md). The [development status](DEVELOPMENT_STATUS.md) records the release state. Linux on a single host with a local filesystem is the supported execution environment. Use the same CLI after logging in to a remote server if desired. Automated remote dispatch is future work.
+Read the [architecture and upstream evaluation](ARCHITECTURE.md), [known limits](KNOWN_LIMITATIONS.md), [original verification and benchmark report](FINAL_REPORT.md) and [contributor guide](CONTRIBUTING.md). Each Linux execution host owns a queue on its local filesystem. SSH clients collect the resulting scientific evidence into their own projects. The [development status](DEVELOPMENT_STATUS.md) records the release state.
 
 [View an actual generated report](examples/results/study.md) and its [publication figure](examples/results/area.svg).

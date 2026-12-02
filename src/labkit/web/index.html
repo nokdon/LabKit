@@ -73,6 +73,7 @@
               <tr>
                 <th>Experiment / run</th>
                 <th>State</th>
+                <th>Backend</th>
                 <th>Seed</th>
                 <th>Tags</th>
                 <th>Submitted</th>
@@ -95,7 +96,11 @@
             ></label>
           </div>
           <p id="run-state"></p>
-          <div class="panel">
+          <section id="remote-info" class="panel" hidden>
+            <h3>Remote execution</h3>
+            <div id="remote-observation"></div>
+          </section>
+          <div id="metric-panel" class="panel">
             <div class="split">
               <h3>Metric trajectory</h3>
               <select id="series" aria-label="Metric trajectory"></select>
@@ -144,6 +149,14 @@
         </div>
         <h3>Active attempts</h3>
         <div id="active"></div>
+        <section id="rental-panel" class="panel" hidden>
+          <h3>Vast.ai rentals</h3>
+          <div id="rental-rows"></div>
+        </section>
+        <section id="sandbox-panel" class="panel" hidden>
+          <h3>Modal Sandboxes</h3>
+          <div id="sandbox-rows"></div>
+        </section>
       </section>
       <section id="analysis" class="view" hidden>
         <h2>Results across seeds</h2>

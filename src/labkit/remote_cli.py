@@ -44,6 +44,7 @@ def dispatch(project, args):
                     "backend": name,
                     "capabilities": cls.capabilities,
                     "output_retention": "manual",
+                    "infrastructure_cleanup": cls.infrastructure_cleanup,
                 }
                 for name, cls in backends.SUPPORTED.items()
             ]

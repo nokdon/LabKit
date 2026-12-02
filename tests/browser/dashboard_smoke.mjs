@@ -165,6 +165,25 @@ try {
     "document.getElementById('cpu').textContent.includes('load averages')",
   );
   assert.equal(await evaluate("document.getElementById('error').hidden"), true);
+  // Only provider telemetry uses offline fixtures. All research records come from the project.
+  await evaluate(`(async () => {
+    const original = window.fetch;
+    try {
+      window.fetch = async (...args) => {
+        const response = await original(...args);
+        if (!new URL(args[0], location.href).pathname.endsWith("/resources")) return response;
+        const body = await response.json();
+        const report = {amount_usd: "0.49", since: "2026-01-01", until: "2026-02-01", scope: "instance contract"};
+        body.rentals = [{plan_id: "fixture", instance_id: 24, state: "STOPPED", reported_usage: report}];
+        body.sandboxes = [{batch_id: "fixture", sandbox_id: "sb-Test", state: "TERMINATED",
+          reported_usage: {...report, amount_usd: null, scope: "matching tags"}}];
+        return new Response(JSON.stringify(body), {headers: {"Content-Type": "application/json"}});
+      };
+      await loadResources();
+    } finally { window.fetch = original; }
+  })()`);
+  assert.ok(await evaluate("document.getElementById('rental-rows').textContent.includes('0.49 · 2026-01-01 to 2026-02-01 · instance contract')"));
+  assert.ok(await evaluate("document.getElementById('sandbox-rows').textContent.includes('Unknown · 2026-01-01 to 2026-02-01 · matching tags')"));
   await writeFile(
     join(project, "precision.yaml"),
     "name: precision\nentrypoint: precision.py\nmetrics: [observed]\nseeds: [0, 1, 2]\n",
@@ -219,8 +238,22 @@ with Experiment.from_environment() as exp:
     assert.equal(await evaluate("document.getElementById('error').hidden"), true,
       "Selecting a valid run left the previous run's precision error visible");
   }
+  await writeFile(join(project, "labkit.profiles.json"), JSON.stringify({
+    campus: {host: "offline.example.invalid", root: "/study", python: "/python"}
+  }));
+  const staged = JSON.parse(execFileSync(python, [
+    "-m", "labkit", "--project", project, "run", "demo.yaml", "--backend", "ssh",
+    "--profile", "campus", "--enqueue"
+  ], { env, encoding: "utf8" }));
+  await evaluate("document.getElementById('refresh').click()");
+  await until("document.querySelectorAll('.row-button').length === 11");
+  await chooseRun(staged.run_ids[0]);
+  await until("!document.getElementById('remote-info').hidden && document.getElementById('remote-observation').textContent.includes('UNCONTACTED')");
+  assert.ok(await evaluate("document.getElementById('run-state').textContent.includes('PREPARED')"));
+  assert.ok(await evaluate("document.getElementById('remote-info').textContent.includes('campus')"));
+  assert.ok(await evaluate("document.getElementById('metric-panel').hidden"));
   console.log(
-    "Browser verified run explorer, literal text, trajectory, artifact, seed summary, paired comparison, run comparison, resource monitor and integer precision guards.",
+    "Browser verified run explorer, literal text, trajectory, artifact, seed summary, paired comparison, run comparison, resource monitor, scoped provider charge fixtures, integer precision guards and an offline staged SSH run.",
   );
 } finally {
   for (const proc of children.reverse()) {

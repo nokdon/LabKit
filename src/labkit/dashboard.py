@@ -15,7 +15,7 @@ from importlib import resources as package_files
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import execution, resources, results, tracking
+from . import execution, remote, resources, results, snapshots, tracking, vast
 
 _ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -51,8 +51,44 @@ _ROUTES = {
 }
 
 
+def _imported_snapshots(project: Path) -> dict[str, str]:
+    with execution._connection(project) as db:
+        if db.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='remote_imports'"
+        ).fetchone():
+            return dict(db.execute("SELECT run_id,snapshot FROM remote_imports"))
+        return {}
+
+
+def _frozen_design(project: Path, batch_id: str) -> dict[str, tuple[int, dict]]:
+    batch = remote._batch(project, batch_id)
+    manifest = json.loads(batch["manifest"])
+    if snapshots.digest(manifest) != batch["snapshot"]:
+        raise ValueError("remote design manifest checksum mismatch")
+    configs = manifest["configs"]
+    return dict(
+        zip(remote._ids(batch_id, len(configs)), enumerate(configs), strict=True)
+    )
+
+
+def _bound_config(design, job):
+    match = design.get(job["id"])
+    if match is None:
+        raise ValueError("remote job is missing from its frozen design")
+    ordinal, cfg = match
+    if (ordinal, cfg["seed"], cfg["name"]) != (
+        job["ordinal"],
+        job["seed"],
+        job["name"],
+    ):
+        raise ValueError("remote job identity differs from its frozen design")
+    return cfg
+
+
 def overview(project: Path) -> dict:
-    rows = execution.list_runs(project)
+    rows = (
+        execution.list_runs(project) if execution._database(project).is_file() else []
+    )
     fields = (
         "id",
         "name",
@@ -66,11 +102,70 @@ def overview(project: Path) -> dict:
         "parent_run",
         "error",
     )
+    records = {
+        row["id"]: {**{k: row[k] for k in fields}, "backend": "local"} for row in rows
+    }
+    imports = _imported_snapshots(project) if rows else {}
+    for rid in imports.keys() & records.keys():
+        records[rid]["backend"] = "remote archive"
+    batches = {}
+    for job in remote.list_jobs(project):
+        bid = job["batch_id"]
+        if bid not in batches:
+            batches[bid] = _frozen_design(project, bid)
+        cfg = _bound_config(batches[bid], job)
+        if job["sync"] == "VERIFIED" and imports.get(job["id"]) != job["snapshot"]:
+            job = {**job, "state": "UNKNOWN", "sync": "INTEGRITY_ERROR"}
+        records[job["id"]] = {
+            **records.get(job["id"], {}),
+            **{
+                key: job[key]
+                for key in (
+                    "id",
+                    "name",
+                    "batch_id",
+                    "state",
+                    "seed",
+                    "backend",
+                    "profile",
+                    "created_at",
+                    "connection",
+                    "sync",
+                )
+            },
+            "tags": cfg["tags"],
+            "description": cfg["description"],
+        }
+    ordered = sorted(
+        records.values(), key=lambda item: item["created_at"], reverse=True
+    )
     return {
         "project": project.name,
-        "counts": dict(Counter(r["state"] for r in rows)),
-        "runs": [{k: row[k] for k in fields} for row in reversed(rows)],
+        "counts": dict(Counter(r["state"] for r in ordered)),
+        "runs": ordered,
     }
+
+
+def _rentals(project: Path) -> list[dict]:
+    records = []
+    for lease in vast.lease_records(project):
+        terms = lease["terms"]
+        records.append(
+            {
+                "plan_id": lease["id"],
+                "instance_id": lease["instance_id"],
+                "state": lease["state"],
+                "observed": lease["observed"],
+                "deadline": lease["deadline"],
+                "warning": lease["warning"],
+                "note": lease["note"],
+                "hourly_usd": terms["estimate"]["hourly_usd"],
+                "estimated_total_usd": terms["estimate"]["estimated_total_usd"],
+                "confirmed_bill_usd": terms["estimate"]["confirmed_bill_usd"],
+                "reported_usage": lease.get("reported_usage"),
+            }
+        )
+    return records
 
 
 def _tail(path: Path, limit: int = 16384, *, verified: bool = False) -> dict:
@@ -88,8 +183,48 @@ def _tail(path: Path, limit: int = 16384, *, verified: bool = False) -> dict:
 
 
 def run_detail(project: Path, run_id: str, attempt: int | None = None) -> dict:
+    job = None
+    located = remote.find_job(project, run_id)
+    if located:
+        bid, _ = located
+        job = next(
+            item for item in remote.list_jobs(project, bid) if item["id"] == run_id
+        )
+        if job["sync"] != "VERIFIED":
+            cfg = _bound_config(_frozen_design(project, bid), job)
+            history = job["remote_attempts"]
+            number = (
+                attempt
+                if attempt is not None
+                else (history[-1]["number"] if history else None)
+            )
+            if number is not None and not any(a["number"] == number for a in history):
+                raise ValueError("unknown observed remote attempt")
+            return {
+                "run": {
+                    **{k: job[k] for k in ("id", "batch_id", "state", "name", "seed")},
+                    "description": cfg["description"],
+                    "config": cfg,
+                    "attempts": history,
+                },
+                "selected": number,
+                "remote": job,
+                "cached_only": True,
+            }
     run = execution.inspect_run(project, run_id)
     payload = {"run": run, "selected": None}
+    if job is not None or remote.record_origin(project, run) == "import":
+        from .remote_evidence import verify_import
+
+        marker = verify_import(project, run_id)
+        if job and marker["snapshot"] != job["snapshot"]:
+            raise ValueError("verified remote entry has no matching import marker")
+        payload["remote"] = job or {
+            "backend": "remote archive",
+            "connection": "MISSING_CATALOG",
+            "sync": "VERIFIED",
+            "snapshot": marker["snapshot"],
+        }
     if not run["attempts"] and attempt is None:
         return payload
     folder = results.attempt_path(project, run, attempt)
@@ -156,7 +291,13 @@ def _response(project: Path, route: str, query: dict) -> dict:
     if route == "/api/overview":
         return overview(project)
     if route == "/api/resources":
-        return _telemetry()
+        from . import modal_control
+
+        return {
+            **_telemetry(),
+            "rentals": _rentals(project),
+            "sandboxes": modal_control.lease_records(project),
+        }
     if route == "/api/run":
         return run_detail(
             project, query["run"], int(query["attempt"]) if "attempt" in query else None
@@ -180,6 +321,7 @@ def _response(project: Path, route: str, query: dict) -> dict:
             quantile=float(query.get("quantile", 0.5)),
         )
     # Resolve each selected group's anchor to the full batch cohort, including failed runs.
+    remote.require_complete_batch(project, query["batch"])
     anchors = [execution.inspect_run(project, query[key]) for key in ("left", "right")]
     if any(run["batch_id"] != query["batch"] for run in anchors):
         raise ValueError("selected groups must belong to this batch")

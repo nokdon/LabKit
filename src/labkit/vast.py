@@ -12,6 +12,7 @@ import sqlite3
 import time
 import uuid
 from contextlib import closing, contextmanager
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from urllib.parse import urlencode
@@ -280,6 +281,72 @@ class VastAPI:
             raise ValueError("Vast returned a different instance")
         return row
 
+    def charges(self, instance_id, start, end):
+        """One top-level charge per instance for UTC days in [start, end)."""
+        target = f"instance-{_integer(instance_id, 'instance id')}"
+        params = dict(
+            select_filters=json.dumps(
+                {"day": {"gte": start, "lte": end - 1}, "type": {"in": ["instance"]}}
+            ),
+            format="table",
+            limit=100,
+        )
+        contracts, cursors = set(), set()
+        amount = total = None
+        for _ in range(1000):
+            page = self._request("GET", "/api/v0/charges?" + urlencode(params))
+            rows = page.get("results")
+            count = _integer(page.get("count"), "charge page count", 0)
+            expected = _integer(page.get("total"), "charge contract total", 0)
+            if (
+                page.get("success") is not True
+                or not isinstance(rows, list)
+                or len(rows) != count
+                or count > params["limit"]
+                or "next_token" not in page
+                or total not in (None, expected)
+            ):
+                raise ValueError("incomplete or changing Vast charge inventory")
+            total = expected
+            for row in rows:
+                source = row.get("source") if isinstance(row, dict) else None
+                if (
+                    not isinstance(source, str)
+                    or not re.fullmatch(r"instance-[1-9][0-9]*", source)
+                    or row.get("type") != "instance"
+                    or source in contracts
+                ):
+                    raise ValueError("ambiguous Vast charge contract")
+                contracts.add(source)
+                if source == target:
+                    first = _integer(row.get("start"), "charge start", 0)
+                    last = _integer(row.get("end"), "charge end", 0)
+                    if (
+                        not start <= first < end
+                        or not first <= last <= end
+                        or row.get("currency", "USD") != "USD"
+                    ):
+                        raise ValueError(
+                            "Vast charge falls outside the requested USD window"
+                        )
+                    amount = str(_amount(row.get("amount"), "reported Vast USD"))
+            cursor = page["next_token"]
+            if cursor is None:
+                if len(contracts) != total:
+                    raise ValueError("incomplete Vast charge count")
+                return amount
+            if (
+                not isinstance(cursor, str)
+                or not 0 < len(cursor) <= 2048
+                or cursor in cursors
+                or not count
+                or len(contracts) >= total
+            ):
+                raise ValueError("invalid Vast charge pagination")
+            cursors.add(cursor)
+            params["after_token"] = cursor
+        raise ValueError("Vast charge page limit reached")
+
     def _create(self, plan_id, terms):
         reply = self._request(
             "PUT",
@@ -413,7 +480,55 @@ def lease_records(project):
         return []
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
-        return _records(db)
+        from . import paid_usage
+
+        latest = paid_usage.latest(db, "vast")
+        return [
+            {**row, "reported_usage": latest.get(row["id"])} for row in _records(db)
+        ]
+
+
+def reported_usage(project, api, plan_id, since, until):
+    """Fetch scoped, pre-invoice provider figures; retain no raw billing records."""
+    from . import paid_usage
+
+    bounds = []
+    for day in (since, until):
+        if not isinstance(day, str) or not re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}", day
+        ):
+            raise ValueError("use UTC day boundaries in YYYY-MM-DD format")
+        bounds.append(datetime.fromisoformat(day).replace(tzinfo=timezone.utc))
+    start, end = bounds
+    now = datetime.now(timezone.utc)
+    if start.timestamp() < 0 or not start < end <= now:
+        raise ValueError(
+            "Vast charges require a completed UTC window with an exclusive end date"
+        )
+    row = next((r for r in lease_records(project) if r["id"] == plan_id), None)
+    if (
+        not row
+        or not row["instance_id"]
+        or row["terms"].get("ownership") != "labkit-dedicated"
+    ):
+        raise ValueError(
+            "a recorded dedicated Vast contract is required for charge attribution"
+        )
+    _account(api, row["terms"])
+    iid = row["instance_id"]
+    value = api.charges(iid, int(start.timestamp()), int(end.timestamp()))
+    return paid_usage.save(
+        project,
+        "vast",
+        plan_id,
+        dict(
+            amount_usd=value,
+            since=start.isoformat(),
+            until=end.isoformat(),
+            observed_at=datetime.now(timezone.utc).isoformat(),
+            scope=f"Vast instance {iid} top-level contract charges before invoicing",
+        ),
+    )
 
 
 def _lease(db, plan_id):
@@ -544,7 +659,12 @@ def authorize(
         outstanding = [
             r for r in _records(db) if r["state"] not in {"PLANNED", "DESTROYED"}
         ]
-        if any(r["state"] in {"SUBMITTING", "UNKNOWN_CREATE"} for r in outstanding):
+        from . import modal_control
+
+        sandboxes = modal_control.outstanding(db)
+        if any(r["ambiguous"] for r in sandboxes) or any(
+            r["state"] in {"SUBMITTING", "UNKNOWN_CREATE"} for r in outstanding
+        ):
             raise ValueError(
                 "unresolved paid submission in project; reconcile before another purchase"
             )
@@ -561,8 +681,9 @@ def authorize(
         limit = min(
             [terms["max_concurrent"]]
             + [r["terms"]["max_concurrent"] for r in outstanding]
+            + [r["max_concurrent"] for r in sandboxes]
         )
-        if len(outstanding) >= limit:
+        if len(outstanding) + len(sandboxes) >= limit:
             raise ValueError("project concurrent paid-resource limit reached")
         # No provider mutation until intent and wall-clock deadline survive process death.
         with db:

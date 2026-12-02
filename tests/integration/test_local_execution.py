@@ -64,7 +64,8 @@ def test_two_drainers_persistent_concurrent_queue(tmp_path):
 
 
 def test_timeout_and_explicit_retry(tmp_path):
-    b = batch(tmp_path, "import time; time.sleep(60)", timeout=0.1, retries=1)
+    # The same frozen timeout applies to the successful replacement interpreter.
+    b = batch(tmp_path, "import time; time.sleep(60)", timeout=1.5, retries=1)
     queue.drain(tmp_path, batch_id=b)
     run = queue.list_runs(tmp_path)[0]
     assert run["state"] == "FAILED"

@@ -414,3 +414,109 @@ def test_fresh_admission_binds_registered_attempts_and_expiry(
     monkeypatch.setattr(vast.time, "time", lambda: deadline + 0.1)
     with pytest.raises(ValueError, match="deadline"):
         vast.admission_deadline(tmp_path, iid, ids)
+
+
+def test_scoped_report_filters_utc_pages_and_counts_parent_only(
+    tmp_path, monkeypatch, capsys
+):
+    start, end = 1767225600, 1769904000  # January 2026, exclusive end
+
+    class Charges(FixtureAPI):
+        def __init__(self):
+            super().__init__()
+            self.pages = []
+            self.filters = []
+            self.offsets = []
+
+        def _request(self, method, path, body=None):
+            if path.startswith("/api/v0/charges?"):
+                assert method == "GET" and body is None
+                query = parse_qs(urlsplit(path).query)
+                self.filters.append(json.loads(query["select_filters"][0]))
+                assert query["format"] == ["table"]
+                token = query.get("after_token", [None])[0]
+                self.offsets.append(token)
+                return self.pages[0 if token is None else 1]
+            return super()._request(method, path, body)
+
+    api = Charges()
+    lease = authorize(tmp_path, api, dry(tmp_path, api))
+    key = lease["id"]
+    row = dict(
+        type="instance",
+        source="instance-1544",
+        start=start,
+        end=end - 1,
+        amount=vast.Decimal("0.49123"),
+        description="private billing description",
+        items=[dict(amount="0.49123")],
+    )
+    other = {**row, "source": "instance-947", "amount": 29}
+    first = dict(success=True, count=1, total=2, next_token="page2", results=[other])
+    last = dict(success=True, count=1, total=2, next_token=None, results=[row])
+    api.pages = [first, last]
+    result = vast.reported_usage(tmp_path, api, key, "2026-01-01", "2026-02-01")
+    assert result["amount_usd"] == "0.49123" and "1544" in result["scope"]
+    assert api.offsets == [None, "page2"]
+    assert all(
+        f == {"day": {"gte": start, "lte": end - 1}, "type": {"in": ["instance"]}}
+        for f in api.filters
+    )
+    assert vast.lease_records(tmp_path)[0]["reported_usage"] == result
+    from labkit import dashboard
+
+    assert dashboard._rentals(tmp_path)[0]["reported_usage"] == result
+    assert (
+        b"private billing description"
+        not in (tmp_path / ".labkit" / "vast.sqlite3").read_bytes()
+    )
+    for corrupt in (
+        {**last, "total": 3},
+        {**last, "count": 0},
+        {**last, "next_token": "page2"},
+        {**last, "results": [other]},
+        {**last, "results": [{**row, "type": "volume"}]},
+        {**last, "results": [{**row, "end": end + 1}]},
+        {**last, "results": [{**row, "amount": "NaN"}]},
+        {**last, "results": [{**row, "currency": "EUR"}]},
+    ):
+        api.pages = [first, corrupt]
+        with pytest.raises(ValueError):
+            vast.reported_usage(tmp_path, api, key, "2026-01-01", "2026-02-01")
+        assert vast.lease_records(tmp_path)[0]["reported_usage"] == result
+    api.pages = [{**first, "count": 0, "total": 0, "next_token": None, "results": []}]
+    assert (
+        vast.reported_usage(tmp_path, api, key, "2026-01-01", "2026-02-01")[
+            "amount_usd"
+        ]
+        is None
+    )
+    api.pages = [{**last, "total": 1, "results": [{**row, "amount": 0}]}]
+    from labkit.cli import main
+
+    monkeypatch.setattr(vast, "VastAPI", lambda: api)
+    assert (
+        main(
+            [
+                "--project",
+                str(tmp_path),
+                "cloud",
+                "vast",
+                "usage",
+                key,
+                "--since",
+                "2026-01-01",
+                "--until",
+                "2026-02-01",
+            ]
+        )
+        == 0
+    )
+    assert json.loads(capsys.readouterr().out)["amount_usd"] == "0"
+    n = len(api.offsets)
+    api.fixture["account"]["key_id"] += 1
+    with pytest.raises(ValueError, match="scope"):
+        vast.reported_usage(tmp_path, api, key, "2026-01-01", "2026-02-01")
+    with pytest.raises(ValueError, match="completed UTC"):
+        vast.reported_usage(tmp_path, api, key, "2200-01-01", "2200-02-01")
+    assert len(api.offsets) == n

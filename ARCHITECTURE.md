@@ -1,6 +1,6 @@
 # Architecture and upstream evaluation
 
-LabKit targets a single trusted user on one Linux host. The queue lives on a local filesystem. Research code remains an ordinary Python entrypoint. Local data formats and a small set of explicit process contracts make these components independently replaceable.
+LabKit targets a single trusted researcher. Each execution queue belongs to one Linux host and PID namespace on a local filesystem. Research code remains an ordinary Python entrypoint. Local data formats and a small set of explicit process contracts make these components independently replaceable.
 
 ## Technology decisions
 
@@ -36,6 +36,6 @@ See [local storage](docs/decisions/001-local-storage.md) and [scientific contrac
 
 The queue uses SQLite's rollback journal and short write transactions. Each run begins QUEUED. Admission checks project and batch concurrency plus device reservations, starts a detached supervisor, and commits its identity and active attempt together. The supervisor must acquire the DB lock and confirm its own claim before proceeding. Its child blocks on a separate pipe until the child's PID, namespace and process-start identity are durable. A lost dispatcher can leave the supervisor running; a lost supervisor cannot certify success. Recovery checks identity before touching a process group. An exit-zero script must pass final output validation before the transaction records SUCCEEDED. Failure, cancellation and interruption are separate outcomes. Only an explicit retry or the configured failure budget requeues a run. A SQL trigger enforces the lifecycle edges.
 
-The local backend exposes starting, monitoring and cleaning up an attempt. A future remote backend also needs remotely durable identity, storage reconciliation and cleanup. The implementation uses no simulated SSH/cloud backends. See [process and GPU behavior](GPU_EXECUTION.md) and the [failure injection results](docs/audit-core.md).
+The backend API exposes capabilities, environment inspection, admission previews, submissions, status, logs, result retrieval, cancellation and reconciliation. Resource cleanup has its own lifecycle. Local and SSH output retention is manual. A paid instance may still be running after all of its scientific jobs finish. The [remote execution decision](docs/decisions/003-remote-compute.md) gives the ownership and recovery contracts. See [process and GPU behavior](GPU_EXECUTION.md) and the [failure injection results](docs/audit-core.md).
 
 Upstream license identifiers describe the evaluated components. A public distribution license for the researcher's own LabKit source tree was outside the requested design decisions.

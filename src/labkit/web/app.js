@@ -14,6 +14,9 @@ const states = [
   "FAILED",
   "INTERRUPTED",
   "CANCELLED",
+  "PREPARED",
+  "UNKNOWN",
+  "AWAITING_SYNC",
 ];
 let current = "explorer",
   rows = [],
@@ -51,6 +54,11 @@ function badge(state) {
 function timeLabel(value) {
   return value ? new Date(value).toLocaleString() : "—";
 }
+function usageLabel(record) {
+  const usage = record.reported_usage;
+  if (!usage) return "No report";
+  return (usage.amount_usd ?? "Unknown") + " · " + usage.since + " to " + usage.until + " · " + usage.scope;
+}
 function kvTable(headers, lines) {
   const wrap = element("div", undefined, "scroll"),
     table = element("table");
@@ -75,7 +83,7 @@ function renderRows() {
   const filtered = rows.filter(
     (r) =>
       (!state || r.state === state) &&
-      [r.name, r.id, r.batch_id, r.description, ...r.tags]
+      [r.name, r.id, r.batch_id, r.description, r.backend, r.profile, ...r.tags]
         .join(" ")
         .toLowerCase()
         .includes(needle),
@@ -104,6 +112,7 @@ function renderRows() {
     tr.append(
       cell,
       status,
+      element("td", [r.backend, r.profile].filter(Boolean).join(" · ")),
       element("td", r.seed),
       element("td", r.tags.join(", ") || "—"),
       element("td", timeLabel(r.created_at)),
@@ -126,7 +135,7 @@ function renderRows() {
           ? "No runs match your filters."
           : "No runs have been submitted to this project.",
       );
-    td.colSpan = 5;
+    td.colSpan = 6;
     tr.append(td);
     $("rows").append(tr);
   }
@@ -204,7 +213,7 @@ function drawChart(canvas, series, xLabel, yLabel) {
   });
 }
 function renderCurve() {
-  if (!detail || detail.selected == null) return;
+  if (!detail || detail.cached_only || detail.selected == null) return;
   const metric = $("series").value;
   const points = detail.metrics
     .filter((r) => Object.hasOwn(r.metrics, metric))
@@ -218,7 +227,16 @@ function renderCurve() {
     " most recent metric events shown.";
 }
 function renderLog() {
-  if (!detail || detail.selected == null) return;
+  if (!detail) return;
+  if (detail.cached_only) {
+    const observation = detail.remote.details || {};
+    const text = observation[$("log-kind").value + "_tail"];
+    $("log").textContent = detail.selected != null && observation.attempt === detail.selected && typeof text === "string"
+      ? "[Last host observation · up to 4 KiB]\n" + (text || "(empty)")
+      : "No cached log for this attempt.";
+    return;
+  }
+  if (detail.selected == null) return;
   const log = detail[$("log-kind").value];
   $("log").textContent =
     (log.truncated ? "[last 16 KiB]\n" : "") + (log.text || "(empty)");
@@ -246,6 +264,29 @@ async function loadDetail(scroll = false) {
     $("attempt").value = selectedAttempt;
     $("outputs").replaceChildren();
     $("run-state").replaceChildren(badge(r.state));
+    $("metric-panel").hidden = Boolean(d.cached_only);
+    $("remote-info").hidden = !d.remote;
+    if (d.remote) {
+      const j = d.remote;
+      const admission = r.attempts.find(a => a.number === d.selected);
+      const devices = admission?.resources?.inventory || [];
+      const facts = [
+        ["Backend and profile", [j.backend, j.profile].filter(Boolean).join(" · ")],
+        ["Connection at last check", j.connection],
+        ["Last host observation", timeLabel(j.observed_at)],
+        ["Observed state", j.remote_state],
+        ["Last synchronization status", j.sync],
+        ["Cancellation requested", j.cancel_requested == null ? null : j.cancel_requested ? "Yes" : "No"],
+        ["Queue ID", j.queue_id], ["Snapshot SHA-256", j.snapshot],
+      ];
+      if (j.instance_id != null) facts.splice(1, 0, ["Vast instance", String(j.instance_id)]);
+      if (devices.length) facts.push(["Assigned GPUs", devices.map(g => g.name + " · " + g.uuid).join(", ")]);
+      if (j.progress?.message && d.selected === r.attempts.at(-1)?.number)
+        facts.push(["Last progress message", j.progress.message]);
+      if (j.details?.error) facts.push(["Diagnostic error", j.details.error]);
+      if (j.details?.progress_error) facts.push(["Progress diagnostic error", j.details.progress_error]);
+      $("remote-observation").replaceChildren(kvTable(["Field", "Recorded value"], facts));
+    }
     $("run-evidence").textContent = pretty({
       run: r.id,
       batch: r.batch_id,
@@ -255,7 +296,19 @@ async function loadDetail(scroll = false) {
       environment: d.environment,
       metadata: d.metadata,
     });
-    if (d.selected === null) {
+    if (d.cached_only) {
+      renderLog();
+      const observation = d.remote.details || {};
+      if (observation.attempt === d.selected && Array.isArray(observation.checkpoints)) {
+        $("outputs").append(element("p", "Observed checkpoints · " + observation.checkpoints.length +
+          " of " + observation.checkpoint_count + " shown."));
+        if (observation.checkpoints.length) $("outputs").append(kvTable(["Name", "Bytes"],
+          observation.checkpoints.map(c => [c.name, c.size])));
+      } else {
+        $("outputs").append(element("p", "No checkpoint observation for this attempt."));
+      }
+      if (d.remote.sync !== "VERIFIED") $("outputs").append(element("p", "Full evidence requires remote sync.", "muted"));
+    } else if (d.selected === null) {
       $("run-state").append(" · Awaiting an execution attempt");
       $("curve-note").textContent = "No measurements yet.";
       options($("series"), []);
@@ -357,7 +410,7 @@ async function loadResources() {
   for (const r of active) {
     const b = element(
       "button",
-      r.name + " · " + r.id.slice(0, 12) + " · seed " + r.seed,
+      r.name + " · " + r.id.slice(0, 12) + " · seed " + r.seed + " · " + [r.backend, r.profile].filter(Boolean).join(" / "),
     );
     b.onclick = async () => {
       selected = r.id;
@@ -369,8 +422,23 @@ async function loadResources() {
   }
   if (!active.length)
     $("active").append(element("p", "No active attempts.", "muted"));
+  const rentals = data.rentals;
+  $("rental-panel").hidden = !rentals.length;
+  if (rentals.length) $("rental-rows").replaceChildren(kvTable(
+    ["Plan / instance", "State", "USD/hour", "Estimated USD", "Reported USD and window", "Confirmed bill (USD)", "Deadline", "Cleanup"],
+    rentals.map(r => [r.plan_id + " / " + (r.instance_id ?? "pending"), r.state, r.hourly_usd,
+      r.estimated_total_usd, usageLabel(r), r.confirmed_bill_usd ?? "Unknown", r.deadline ? timeLabel(r.deadline * 1000) : null,
+      [r.warning, r.note].filter(Boolean).join(" ")]),
+  ));
+  const sandboxes = data.sandboxes;
+  $("sandbox-panel").hidden = !sandboxes.length;
+  if (sandboxes.length) $("sandbox-rows").replaceChildren(kvTable(
+    ["Batch", "Sandbox ID", "State", "Estimated USD", "Reported USD and window", "Confirmed bill (USD)", "Retained Volume", "Cleanup"],
+    sandboxes.map(s => [s.batch_id, s.sandbox_id, s.state, s.estimated_total_usd, usageLabel(s),
+      s.confirmed_bill_usd ?? "Unknown", s.retained_volume_id, s.note]),
+  ));
 }
-async function refresh() {
+async function refresh(forceDetail = false) {
   if (busy) return;
   busy = true;
   try {
@@ -406,7 +474,8 @@ async function refresh() {
     );
     renderRows();
     if (current === "resources") await loadResources();
-    if (current === "explorer" && selected) await loadDetail();
+    if (current === "explorer" && selected &&
+        (forceDetail || detail?.remote?.sync !== "VERIFIED" || detail?.run.id !== selected)) await loadDetail();
     $("time").textContent = "Updated " + new Date().toLocaleTimeString();
   } catch (e) {
     showError(e);
@@ -675,7 +744,7 @@ $("more").onclick = () => {
 };
 $("refresh").onclick = () => {
   showError(null);
-  refresh();
+  refresh(true);
 };
 $("series").onchange = renderCurve;
 $("log-kind").onchange = renderLog;

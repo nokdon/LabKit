@@ -350,3 +350,45 @@ def test_expired_paid_remote_batch_cannot_enter_scientific_code(tmp_path, monkey
     assert blocked["state"] == "CANCELLED" and blocked["attempts"] == []
     execution.drain(root, batch_id=req["batch_id"])
     assert execution.inspect_run(root, rid)["attempts"] == []
+
+
+def test_corrupt_live_diagnostics_do_not_block_cancellation(tmp_path, monkeypatch):
+    root, study = tmp_path / "host", tmp_path / "research"
+    monkeypatch.setattr(remote_host, "_start_drainer", lambda *args: None)
+    monkeypatch.setattr(remote_host.resources, "discover", lambda: [])
+    source = """import os,time
+from pathlib import Path
+attempt = Path(os.environ["LABKIT_ATTEMPT_DIR"])
+(attempt / 'progress.json').write_text('corrupted sidecar')
+(attempt / 'outputs.json').write_text('corrupted catalog')
+(attempt / 'ready').touch()
+time.sleep(30)
+"""
+    req = exercise(study, seeds=(23,), script=source)
+    key = {"queue_id": direct(root, "doctor", {})["queue_id"]}
+    direct(root, "put", {**key, **req["manifest"]["files"][0]}, source.encode())
+    direct(root, "submit", {**req, **key})
+    rid = req["run_ids"][0]
+    with concurrent.futures.ThreadPoolExecutor(1) as pool:
+        running = pool.submit(execution.drain, root, batch_id=req["batch_id"])
+        try:
+            until = time.monotonic() + 10
+            while not (execution._attempt_dir(root, rid, 1) / "ready").exists():
+                assert time.monotonic() < until
+                time.sleep(0.025)
+            request = {**key, "run_id": rid, "snapshot": req["snapshot"]}
+            observed = direct(root, "status", request)
+            assert observed["run"]["state"] == "RUNNING"
+            assert observed["diagnostics_error"] and observed["details"]["error"]
+            cancelled = direct(root, "cancel", request)
+            assert (
+                cancelled["run"]["cancel_requested"]
+                or cancelled["run"]["state"] == "CANCELLED"
+            )
+        finally:
+            if execution.inspect_run(root, rid)["state"] == "RUNNING":
+                execution.cancel(root, rid)
+        running.result(timeout=3)
+    assert execution.inspect_run(root, rid)["state"] == "CANCELLED"
+    with pytest.raises(ValueError):
+        direct(root, "manifest", {**request, "attempt": 1})

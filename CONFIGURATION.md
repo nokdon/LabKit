@@ -55,3 +55,17 @@ drain(project, batch_id=batch_id, jobs=2)
 ```
 
 Untagged fractional numbers are represented as binary64. A nonzero YAML float too small to represent is rejected. For exact decimal or rational parameters, pass a quoted literal and parse it with the researcher's numerical type in the entrypoint.
+
+## Execution route
+
+The optional `execution` mapping carries a backend and, for remote work, a profile name. The default is `local`. Put connection, file allowlist and provider settings in the project's `labkit.profiles.json`. A CLI `--backend` or `--profile` overrides the route for this invocation. Resolved algorithm parameters and seed expansion retain the same meaning. The low-level `execution.submit` example above explicitly uses the local queue. For routing in Python, use the backend interface.
+
+```python
+from labkit.backends import executor
+
+backend = executor(project, "ssh", "gpu-server")
+staged = backend.submit(design.runs(), jobs=2, enqueue=True)
+print(staged["batch_id"], staged["run_ids"])
+```
+
+A plain SSH submission returns after host acknowledgement. Enqueue stages an inert local design. To send it, use `labkit remote dispatch BATCH_ID`. Each backend lists its available operations in `labkit backend list`. [Remote execution](REMOTE_EXECUTION.md)

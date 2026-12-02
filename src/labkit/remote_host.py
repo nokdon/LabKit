@@ -155,13 +155,24 @@ def _status(root: Path, run_id: str, snapshot: str) -> dict:
             root, run_id, attempt["number"]
         )
     progress = None
+    diagnostics_error = None
     if run["attempts"]:
         latest = run["attempts"][-1]
         folder = execution._attempt_dir(root, run_id, latest["number"])
-        progress = tracking.read_sidecar(
-            folder, "progress.json", verified=latest["state"] == "SUCCEEDED"
-        )
-    return {"run": run, "snapshot": snapshot, "progress": progress}
+        try:
+            progress = tracking.read_sidecar(
+                folder, "progress.json", verified=latest["state"] == "SUCCEEDED"
+            )
+        except (ValueError, OSError, RecursionError) as exc:
+            # Damaged observational files must not prevent cancellation through
+            # the durable host queue. Full evidence retrieval still fails closed.
+            diagnostics_error = f"Cannot read progress.json ({type(exc).__name__})"
+    return {
+        "run": run,
+        "snapshot": snapshot,
+        "progress": progress,
+        "diagnostics_error": diagnostics_error,
+    }
 
 
 def _logs(root: Path, run: dict, payload: dict) -> dict:
@@ -346,7 +357,15 @@ def dispatch(request: dict, stdin: BinaryIO, stdout: BinaryIO) -> dict | None:
         reply = _status(root, run_id, snapshot)
         run = reply["run"]
         if op == "status" and p.get("details", True):
-            reply["details"] = _details(root, run)
+            try:
+                details = _details(root, run)
+            except (ValueError, OSError, RecursionError) as exc:
+                details = {
+                    "error": f"Cannot read attempt diagnostics ({type(exc).__name__})"
+                }
+            if reply["diagnostics_error"]:
+                details["progress_error"] = reply["diagnostics_error"]
+            reply["details"] = details
         elif op == "cancel":
             if run["state"] in ("QUEUED", "RUNNING"):
                 execution.cancel(root, run_id)

@@ -83,13 +83,17 @@ def _record(path: Path, label: str) -> dict:
 
 
 def _check_environment(
-    folder: Path, row: dict, snapshot: str, *, required: bool
+    folder: Path, row: dict, snapshot: str, *, required: bool, expected_runtime=None
 ) -> None:
     env = tracking.read_environment(folder, verified=row["state"] == "SUCCEEDED")
     if env is None and not required:
         return
     if not env or env.get("remote_snapshot") != snapshot:
         raise ValueError("remote launch environment does not match expected snapshot")
+    if expected_runtime is not None and env.get("modal_runtime") != expected_runtime:
+        raise ValueError(
+            "launch environment differs from the authorized Modal Sandbox and image"
+        )
     if env.get("resources") != row["resources"]:
         raise ValueError("remote allocation differs from its launch environment")
 
@@ -525,6 +529,7 @@ def sync(
     descriptors: list[dict],
     fetch,
     selection=None,
+    expected_runtime=None,
 ) -> dict:
     """Authenticate transfers against the expected run and localize evidence atomically.
 
@@ -587,7 +592,11 @@ def sync(
             if chosen - SIDECARS - registered:
                 raise ValueError("unregistered remote output in transfer")
             _check_environment(
-                folder, row, snapshot, required=succeeded or bool(inventory)
+                folder,
+                row,
+                snapshot,
+                required=succeeded or bool(inventory),
+                expected_runtime=expected_runtime,
             )
             if full and succeeded:
                 tracking.verify_outputs(folder, config)

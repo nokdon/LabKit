@@ -365,7 +365,7 @@ def plan(data: dict, project: Path) -> Plan:
             raise ConfigError(f"source_files requires UTF-8: {source}") from exc
     route = _object(data.get("execution", {}), "execution", {"backend", "profile"})
     backend = route.get("backend", "local")
-    if backend not in ("local", "ssh", "vast"):
+    if backend not in ("local", "ssh", "vast", "modal"):
         raise ConfigError(f"unsupported execution backend: {backend!r}")
     if backend != "local":
         if not isinstance(route.get("profile"), str) or not re.fullmatch(

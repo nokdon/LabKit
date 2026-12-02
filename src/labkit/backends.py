@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+import json
 import platform
 import sys
 
@@ -14,6 +15,7 @@ from . import config, execution, remote, resources, results, tracking
 class LocalExecutor:
     project: Path
     name = "local"
+    infrastructure_cleanup = "external to the local executor"
     capabilities = (
         "inspect",
         "validate_resources",
@@ -41,7 +43,25 @@ class LocalExecutor:
         }
 
     def validate_resources(self, request):
-        return _validate(request, self.inspect())
+        active = []
+        if execution._database(self.project).exists():
+            with execution._connection(self.project) as db:
+                active = [
+                    json.loads(row[0])
+                    for row in db.execute(
+                        "SELECT resources FROM attempts WHERE state='RUNNING'"
+                    )
+                ]
+        info = self.inspect()
+        return {
+            "preview": resources.allocation(
+                config.resource_request(request),
+                info["devices"],
+                active,
+                info["gpu_error"],
+            ),
+            "reservation": False,
+        }
 
     def submit(self, configs, *, jobs=1, enqueue=False, submission_id=None):
         if submission_id is not None:
@@ -91,18 +111,45 @@ class LocalExecutor:
         return execution.recover(self.project)
 
 
-def _validate(request, info):
-    allocation = resources.allocation(
-        config.resource_request(request), info["devices"], [], info.get("gpu_error")
-    )
-    return {"preview": allocation, "reservation": False}
-
-
 @dataclass
-class SSHExecutor:
+class RemoteExecutor:
     project: Path
     profile: str
+    name = ""
+
+    def _check_batch(self, batch):
+        record = remote._batch(self.project, batch)
+        if (record["backend"], record["profile"]) != (self.name, self.profile):
+            raise ValueError("remote job belongs to a different backend or profile")
+
+    def _check_run(self, run_id):
+        batch, _ = remote._expected(self.project, run_id)
+        self._check_batch(batch)
+
+    def status(self, run_id):
+        self._check_run(run_id)
+        return remote.status(self.project, run_id)
+
+    def logs(self, run_id, **options):
+        self._check_run(run_id)
+        return remote.logs(self.project, run_id, **options)
+
+    def retrieve(self, run_id, **options):
+        self._check_run(run_id)
+        return remote.sync(self.project, run_id, **options)
+
+    def cancel(self, run_id):
+        self._check_run(run_id)
+        return remote.cancel(self.project, run_id)
+
+    def recover(self, batch):
+        self._check_batch(batch)
+        return remote.recover(self.project, batch)
+
+
+class SSHExecutor(RemoteExecutor):
     name = "ssh"
+    infrastructure_cleanup = "researcher-owned host, manual"
     capabilities = (
         "inspect",
         "validate_resources",
@@ -154,27 +201,54 @@ class SSHExecutor:
             data.update(reply)
         return data
 
-    def status(self, run_id):
-        return remote.status(self.project, run_id)
-
-    def logs(self, run_id, **options):
-        return remote.logs(self.project, run_id, **options)
-
-    def retrieve(self, run_id, **options):
-        return remote.sync(self.project, run_id, **options)
-
-    def cancel(self, run_id):
-        return remote.cancel(self.project, run_id)
-
-    def recover(self, batch):
-        return remote.recover(self.project, batch)
-
 
 class VastExecutor(SSHExecutor):
     name = "vast"
+    infrastructure_cleanup = "cloud vast stop or destroy, separately authorized"
 
 
-SUPPORTED = {"local": LocalExecutor, "ssh": SSHExecutor, "vast": VastExecutor}
+class ModalExecutor(RemoteExecutor):
+    name = "modal"
+    infrastructure_cleanup = "cloud modal cancel or release, separately authorized"
+    capabilities = (
+        "inspect_profile",
+        "validate_resources",
+        "stage",
+        "authorized_batch_submission",
+        "status",
+        "retrieve",
+        "published_logs",
+        "batch_cancel",
+        "reconcile",
+        "manual_retention",
+    )
+
+    def inspect(self):
+        return remote.doctor(self.project, self.profile)
+
+    def validate_resources(self, request):
+        from . import modal_backend
+
+        return modal_backend.validate_resources(self.project, self.profile, request)
+
+    def submit(self, configs, *, jobs=1, enqueue=False, submission_id=None):
+        # Spending is a separate, plan-specific CLI/API operation.
+        return remote.prepare(
+            self.project,
+            configs,
+            backend=self.name,
+            name=self.profile,
+            jobs=jobs,
+            submission_id=submission_id,
+        )
+
+
+SUPPORTED = {
+    "local": LocalExecutor,
+    "ssh": SSHExecutor,
+    "vast": VastExecutor,
+    "modal": ModalExecutor,
+}
 
 
 def executor(project, name, profile=None):

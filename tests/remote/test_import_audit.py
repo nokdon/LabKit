@@ -7,6 +7,7 @@ import uuid
 import pytest
 
 from labkit import config, execution, remote_evidence, snapshots
+from .test_researcher_cli import cli, lab, settled
 
 
 def test_repeated_full_import_refuses_a_fifo_substituted_for_registered_data(tmp_path):
@@ -77,3 +78,23 @@ def test_repeated_full_import_refuses_a_fifo_substituted_for_registered_data(tmp
         import_run()
     with pytest.raises(ValueError, match="regular file"):
         remote_evidence.verify_import(laptop, rid)
+
+
+def test_missing_import_marker_cannot_requeue_remote_failure_with_sdk(lab):
+    project, _ = lab
+    (project / "fail.py").write_text(
+        "raise ArithmeticError('seed retained for review')\n"
+    )
+    (project / "fail.yaml").write_text(
+        "name: expected_failure\nentrypoint: fail.py\nseeds: [19]\n"
+        "execution: {backend: ssh, profile: lab}\n"
+    )
+    rid = cli(project, "run", "fail.yaml")["run_ids"][0]
+    assert settled(project, rid)["remote_state"] == "FAILED"
+    cli(project, "remote", "sync", rid)
+    with execution._connection(project, write=True) as db:
+        db.execute("DELETE FROM remote_imports WHERE run_id=?", (rid,))
+    assert cli(project, "verify", rid, ok=False).returncode
+    with pytest.raises(ValueError, match="remote|Remote"):
+        execution.retry(project, rid)
+    assert execution.inspect_run(project, rid)["state"] == "FAILED"

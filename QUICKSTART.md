@@ -74,3 +74,18 @@ labkit retry RUN_ID --resume REGISTERED_NAME
 Stopping a dispatcher leaves admitted supervisors to finish. Running `work` later dispatches pending work. A lost supervisor is reconciled as INTERRUPTED. Explicit retry keeps the original attempts. An explicit resume passes a checked file to the script. The script must know how to consume it.
 
 The optional [framework example](examples/framework_cpu.yaml) runs the same finite vector calculation through NumPy, SciPy, JAX and PyTorch. Install the selected frameworks in a separate research environment before running this example. The [framework compatibility record](docs/framework-verification.md) lists the versions exercised.
+
+## Move that study to a server
+
+Install this candidate and the study dependencies in a dedicated Python environment on an existing Linux server. Verify its SSH host key, configure a local OpenSSH alias and create the project profile shown in the [remote tutorial](REMOTE_EXECUTION.md). Retain the local YAML and seeds.
+
+```bash
+labkit remote doctor gpu-server
+labkit run study.yaml --backend ssh --profile gpu-server --dry-run
+labkit run study.yaml --backend ssh --profile gpu-server --jobs 2
+labkit remote status RUN_ID
+labkit remote sync RUN_ID
+labkit verify RUN_ID
+```
+
+Record the batch ID and the individual run IDs from submission. The client can exit after admission. After a connection failure, reopen the same project and run `labkit remote recover BATCH_ID`. Sync every run before requesting batch statistics. Source, input and dependency selections, data retention and an example two-device sweep are in the [remote tutorial](REMOTE_EXECUTION.md). Existing Vast rentals use the [Vast.ai guide](VAST_AI.md).

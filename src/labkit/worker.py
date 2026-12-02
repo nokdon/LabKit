@@ -197,6 +197,11 @@ def supervise(
         captured = tracking.capture_environment(source, config, assigned)
         if remote is not None:
             captured["remote_snapshot"] = remote["snapshot"]
+            if os.environ.get("MODAL_SANDBOX_ID") and os.environ.get("MODAL_IMAGE_ID"):
+                captured["modal_runtime"] = {
+                    "sandbox_id": os.environ["MODAL_SANDBOX_ID"],
+                    "image_id": os.environ["MODAL_IMAGE_ID"],
+                }
         tracking.write_json(evidence, captured)
         with tracking._plain_reader(evidence) as stream:
             original_environment = hashlib.file_digest(stream, "sha256").digest()

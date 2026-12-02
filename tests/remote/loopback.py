@@ -1,6 +1,7 @@
 """Disposable, unprivileged OpenSSH server with a pinned host key and private identity."""
 
 import getpass
+import io
 import os
 import shutil
 import socket
@@ -89,3 +90,29 @@ def loopback(path, python):
         yield host
     finally:
         host.stop()
+
+
+class InProcessHost:
+    def __init__(self, path):
+        self.path = path
+
+    def call(self, operation, payload, *, source=None, destination=None):
+        from labkit import remote_host, snapshots
+
+        packet = {
+            "root": str(self.path),
+            "op": operation,
+            "payload": payload,
+            "protocol": snapshots.PROTOCOL,
+            "labkit_version": snapshots.PACKAGE_VERSION,
+        }
+        out = io.BytesIO()
+        reply = remote_host.dispatch(
+            packet, io.BytesIO(source.read_bytes() if source else b""), out
+        )
+        if destination is not None:
+            record = remote_host._TRAILER + payload["queue_id"].encode("ascii")
+            assert out.getvalue().endswith(record)
+            destination.write_bytes(out.getvalue()[: -len(record)])
+            return {"queue_id": payload["queue_id"]}
+        return reply

@@ -123,7 +123,9 @@ def test_uncertain_submission_with_cancel_intent_does_not_create_new_work(
     )
 
 
-@pytest.mark.parametrize("damage", ["missing", "incomplete", "mixed-local", "missing-both"])
+@pytest.mark.parametrize(
+    "damage", ["missing", "incomplete", "mixed-local", "missing-both"]
+)
 def test_lost_controller_catalog_cannot_change_sample_size(
     tmp_path, monkeypatch, damage
 ):
@@ -196,7 +198,9 @@ def test_lost_controller_catalog_cannot_change_sample_size(
         catalog.rename(catalog.with_suffix(".offline"))
         if damage == "missing-both":
             with sqlite3.connect(project / ".labkit" / "queue.sqlite3") as db:
-                db.execute("DELETE FROM remote_imports WHERE run_id=?", (plan["run_ids"][0],))
+                db.execute(
+                    "DELETE FROM remote_imports WHERE run_id=?", (plan["run_ids"][0],)
+                )
     else:
         with sqlite3.connect(catalog) as db:
             db.execute("DELETE FROM jobs WHERE id=?", (plan["run_ids"][1],))
@@ -278,3 +282,14 @@ def test_remote_submission_id_cannot_claim_an_existing_local_experiment(tmp_path
             tmp_path, runs, backend="ssh", name="test", jobs=1, submission_id=local
         )
     assert remote.list_jobs(tmp_path, local) == []
+
+
+def test_executor_scopes_cancellation_to_selected_backend_and_profile(tmp_path):
+    from labkit.backends import executor
+
+    batch = study(tmp_path)
+    rid = batch["run_ids"][0]
+    for name, profile in [("modal", "test"), ("vast", "test"), ("ssh", "other")]:
+        with pytest.raises(ValueError, match="different backend or profile"):
+            executor(tmp_path, name, profile).cancel(rid)
+    assert not remote.list_jobs(tmp_path)[0]["cancel_requested"]

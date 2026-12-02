@@ -370,6 +370,10 @@ def retry(project: Path, run_id: str, *, resume: str | None = None) -> None:
     info = inspect_run(project, run_id)
     if info["state"] not in _STOPPED:
         raise ValueError(f"Cannot retry a {info['state']} run")
+    from .remote import record_origin
+
+    if record_origin(project, info) != "local":
+        raise ValueError("Remote attempts require a new explicit remote submission")
     reference = None
     if resume is not None:
         for attempt in reversed(info["attempts"]):
