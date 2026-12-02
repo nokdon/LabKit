@@ -210,10 +210,7 @@ class Experiment:
                     while directory != self.attempt_dir:
                         tracking._fsync_dir(directory)
                         directory = directory.parent
-                    tracking.write_json(
-                        self.attempt_dir / "outputs.json",
-                        {"version": 1, "outputs": [*records, record]},
-                    )
+                    tracking.write_inventory(self.attempt_dir, [*records, record])
             finally:
                 stage.unlink(missing_ok=True)
 

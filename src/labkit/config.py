@@ -336,6 +336,10 @@ def plan(data: dict, project: Path) -> Plan:
                 raise ConfigError(
                     f"{key} names must be ordinary basenames: {filename!r}"
                 )
+    if base["source_files"] and "PYTHONPYCACHEPREFIX" in env:
+        raise ConfigError(
+            "source_files uses an attempt-local Python cache; remove env.PYTHONPYCACHEPREFIX"
+        )
     if len(base["source_files"]) > 64:
         raise ConfigError("source_files accepts up to 64 paths")
     for source in base["source_files"]:

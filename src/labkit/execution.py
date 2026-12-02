@@ -238,6 +238,20 @@ def inspect_run(project: Path, run_id: str) -> dict:
         return item
 
 
+def attempt_binding(project: Path, run_id: str, number: int) -> str:
+    """Identify the durable admission in this queue, including the supervisor identity."""
+    with _connection(project) as db:
+        row = db.execute(
+            "SELECT run_id, number, started_at, worker_pid, worker_identity "
+            "FROM attempts WHERE run_id=? AND number=?",
+            (run_id, number),
+        ).fetchone()
+    if row is None:
+        raise ValueError(f"No recorded admission for run {run_id}, attempt {number}")
+    fields = json.dumps(list(row), separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(fields.encode("ascii")).hexdigest()
+
+
 def cancel(project: Path, run_id: str) -> None:
     with _connection(project, write=True) as db:
         row = _row(db, run_id)
@@ -330,43 +344,60 @@ def _live(pid: int, identity: str) -> bool:
     return bool(stat and stat[0] != "Z" and identity and _identity(pid) == identity)
 
 
-def _group_live(pgid: int) -> bool:
-    try:
-        os.killpg(pgid, 0)
-    except ProcessLookupError:
-        return False
+def _session_members(sid: int) -> list[int]:
+    """Living processes still attached to this attempt's POSIX session."""
+    members = []
     for proc in Path("/proc").iterdir():
-        if proc.name.isdecimal():
-            stat = _stat(int(proc.name))
-            if stat and stat[0] != "Z" and int(stat[2]) == pgid:
-                return True
-    return False
+        if not proc.name.isdecimal():
+            continue
+        pid = int(proc.name)
+        try:
+            if os.getsid(pid) != sid:
+                continue
+        except ProcessLookupError:
+            continue
+        stat = _stat(pid)
+        if stat and stat[0] != "Z" and int(stat[3]) == sid:
+            members.append(pid)
+    return members
 
 
-def _stop_group(pgid: int, identity: str) -> None:
-    """Refuse to signal a reused PID or a leaderless group of uncertain origin."""
-    if not _group_live(pgid):
+def _stop_session(sid: int, identity: str) -> None:
+    """Drain a controlled session, including helpers with independent process groups."""
+    members = _session_members(sid)
+    if not members:
         return
     boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
     if boot != identity.partition(":")[0]:
         return
-    if _identity(pgid) != identity:
+    if _identity(sid) != identity:
         raise RuntimeError(
-            f"Cannot establish ownership of live process group {pgid}; "
+            f"Cannot establish ownership of live process session {sid}; "
             "inspect it locally before manual cleanup and recovery"
         )
     for sig, grace in ((signal.SIGTERM, 1.0), (signal.SIGKILL, 2.0)):
-        try:
-            os.killpg(pgid, sig)
-        except ProcessLookupError:
-            return
+        # PID file descriptors prevent a disappearing helper's signal from
+        # hitting a newly created process that happens to inherit its PID.
+        for pid in members:
+            try:
+                fd = os.pidfd_open(pid)
+                try:
+                    if os.getsid(pid) == sid:
+                        signal.pidfd_send_signal(fd, sig)
+                finally:
+                    os.close(fd)
+            except ProcessLookupError:
+                continue
         deadline = time.monotonic() + grace
-        while time.monotonic() < deadline:
-            if not _group_live(pgid):
+        while True:
+            members = _session_members(sid)
+            if not members:
                 return
+            if time.monotonic() >= deadline:
+                break
             time.sleep(0.03)
     raise RuntimeError(
-        f"Process group {pgid} still has live members; reservation retained"
+        f"Process session {sid} still has live members; reservation retained"
     )
 
 
@@ -415,7 +446,7 @@ def recover(project: Path) -> list[str]:
             if _live(attempt["worker_pid"], attempt["worker_identity"]):
                 continue
             if attempt["child_pid"]:
-                _stop_group(attempt["child_pid"], attempt["child_identity"])
+                _stop_session(attempt["child_pid"], attempt["child_identity"])
             _finish(
                 db,
                 attempt["run_id"],

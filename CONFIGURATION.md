@@ -22,6 +22,8 @@ The YAML path supplied to the CLI is relative to `--project` unless absolute. Th
 | source_files | Up to 64 explicitly selected, project-relative UTF-8 Python files to snapshot, each at most 1 MiB. Hidden components, symlinks and sensitive filenames are excluded. Review contents before selecting a file. |
 | resources | Resource policy described below. Defaults request a single sequential CPU job. |
 
+With `source_files`, each attempt uses a new Python bytecode cache prefix. A stale timestamp cache from an earlier edit cannot silently replace the recorded source. LabKit defaults these attempts to no bytecode writes and preserves any explicit `PYTHONDONTWRITEBYTECODE` setting. An explicit `env.PYTHONPYCACHEPREFIX` conflicts with this source-capture mode and fails validation. Fresh compilation can add launch overhead for large Python dependencies. Scripts without selected source snapshots use ordinary Python cache behavior.
+
 ## Resource settings
 
 | Key | Default | Meaning |

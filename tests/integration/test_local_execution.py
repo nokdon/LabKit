@@ -114,7 +114,7 @@ def test_supervisor_sigkill_cleans_group_and_preserves_history(tmp_path):
         os.kill(a["worker_pid"], signal.SIGKILL)
         future.result(timeout=15)
     assert queue.inspect_run(tmp_path, run)["state"] == "INTERRUPTED"
-    assert not queue._group_live(a["child_pid"])
+    assert not queue._session_members(a["child_pid"])
     stat = queue._stat(grandchild)
     assert stat is None or stat[0] == "Z"
     assert queue.recover(tmp_path) == []

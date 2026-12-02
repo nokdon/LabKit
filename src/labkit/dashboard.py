@@ -73,9 +73,9 @@ def overview(project: Path) -> dict:
     }
 
 
-def _tail(path: Path, limit: int = 16384) -> dict:
+def _tail(path: Path, limit: int = 16384, *, verified: bool = False) -> dict:
     try:
-        with tracking._plain_reader(path) as stream:
+        with tracking.open_log(path.parent, path.name, verified=verified) as stream:
             size = os.fstat(stream.fileno()).st_size
             stream.seek(max(0, size - limit))
             return {
@@ -130,8 +130,8 @@ def run_detail(project: Path, run_id: str, attempt: int | None = None) -> dict:
         folder=str(folder.relative_to(project)),
         progress=tracking.read_sidecar(folder, "progress.json", verified=finished),
         metadata=tracking.read_sidecar(folder, "metadata.json", verified=finished),
-        stdout=_tail(folder / "stdout.log"),
-        stderr=_tail(folder / "stderr.log"),
+        stdout=_tail(folder / "stdout.log", verified=finished),
+        stderr=_tail(folder / "stderr.log", verified=finished),
     )
     return payload
 

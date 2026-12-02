@@ -14,7 +14,7 @@ from typing import Protocol
 from . import execution as queue
 from . import tracking
 
-# The child cannot start researcher code until its process group identity has
+# The child cannot start researcher code until its process session identity has
 # committed to disk. Loss of the supervisor closes this pipe and aborts launch.
 _GATE = """
 import os, sys
@@ -71,7 +71,15 @@ class LocalExecutor:
                 (folder / "stderr.log").open("xb") as stderr,
             ):
                 process = subprocess.Popen(
-                    [sys.executable, "-c", _GATE, str(read_end), str(script)],
+                    [
+                        sys.executable,
+                        "-I",
+                        "-S",
+                        "-c",
+                        _GATE,
+                        str(read_end),
+                        str(script),
+                    ],
                     cwd=work,
                     env=env,
                     stdin=subprocess.DEVNULL,
@@ -104,7 +112,7 @@ class LocalExecutor:
                     os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT
                 )
                 if status is not None:
-                    if queue._group_live(process.pid):
+                    if queue._session_members(process.pid):
                         reason = "Entrypoint returned with live subprocesses; wait for child work before exit"
                     break
                 with queue._connection(project) as db:
@@ -119,7 +127,7 @@ class LocalExecutor:
                     )
                 if reason is None:
                     time.sleep(min(0.06, remaining))
-            queue._stop_group(process.pid, identity)
+            queue._stop_session(process.pid, identity)
             code = process.wait()
             if reason is not None or code:
                 return (
@@ -133,7 +141,7 @@ class LocalExecutor:
             if write_end >= 0:
                 os.close(write_end)
             if process is not None and process.returncode is None and identity:
-                queue._stop_group(process.pid, identity)
+                queue._stop_session(process.pid, identity)
                 process.wait()
 
 
@@ -171,6 +179,16 @@ def supervise(
         # Clear any parent LabKit session before exporting this attempt's identity.
         env = {k: v for k, v in env.items() if not k.startswith("LABKIT_")}
         env.update(config["env"])
+        if config["source_files"]:
+            # Timestamp-based bytecode caches can match a same-size edit in the
+            # same second. Keep opted-in source evidence consistent with imports,
+            # including imports in the researcher's own Python subprocesses.
+            if "PYTHONPYCACHEPREFIX" in config["env"]:
+                raise ValueError(
+                    "source_files uses an attempt-local Python cache; remove env.PYTHONPYCACHEPREFIX"
+                )
+            env["PYTHONPYCACHEPREFIX"] = str(folder / ".bytecode")
+            env.setdefault("PYTHONDONTWRITEBYTECODE", "1")
         env.update(assigned["environment"])
         env.update(
             LABKIT_CONFIG=str(config_file),
@@ -205,9 +223,9 @@ def supervise(
             "SELECT child_pid,child_identity FROM attempts WHERE run_id=? AND number=?",
             (run_id, number),
         ).fetchone()
-        if stored["child_pid"] and queue._group_live(stored["child_pid"]):
+        if stored["child_pid"] and queue._session_members(stored["child_pid"]):
             # A failed cleanup must leave ownership attached for explicit recovery.
-            raise RuntimeError("Child group is still alive; keeping its reservation")
+            raise RuntimeError("Child session is still alive; keeping its reservation")
         queue._finish(db, run_id, number, state, reason, code, time.monotonic() - start)
 
 

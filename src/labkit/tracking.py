@@ -107,18 +107,63 @@ def owned_path(base: Path, name: str) -> Path:
     return path
 
 
-def inventory(attempt: Path, *, verified: bool = False) -> list[dict]:
+class UnboundEvidence(ValueError):
+    """Legacy checksums establish file integrity but cannot establish attempt ownership."""
+
+
+def _attempt_owner(attempt: Path) -> dict | None:
+    # Resolve relative to the run tree so a complete quiescent backup can move.
+    # Standalone SDK files outside the managed queue have no run assignment.
+    if attempt.parent.name != "attempts":
+        return None
+    run = attempt.parent.parent
+    if run.parent.name != "runs" or run.parent.parent.name != ".labkit":
+        return None
+    from .execution import attempt_binding
+
+    with _plain_reader(run / "config.json") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    binding = attempt_binding(run.parent.parent.parent, run.name, int(attempt.name))
+    return {
+        "run_id": run.name,
+        "attempt": attempt.name,
+        "config_sha256": digest,
+        "admission": binding,
+    }
+
+
+def write_inventory(attempt: Path, records: list[dict]) -> None:
+    write_json(
+        attempt / "outputs.json",
+        {
+            "version": 2,
+            "owner": _attempt_owner(attempt),
+            "outputs": records,
+        },
+    )
+
+
+def inventory(
+    attempt: Path, *, verified: bool = False, require_owner: bool = False
+) -> list[dict]:
     """Read the registered manifest; existence and byte integrity are checked by verify_outputs."""
     manifest = _read_json(attempt / "outputs.json", {"version": 1, "outputs": []})
     if (
         not isinstance(manifest, dict)
         or type(manifest.get("version")) is not int
-        or manifest["version"] != 1
+        or manifest["version"] not in (1, 2)
     ):
         raise ValueError("invalid outputs.json schema version")
     records = manifest.get("outputs")
     if not isinstance(records, list):
         raise ValueError("invalid outputs.json records")
+    if manifest["version"] == 2:
+        if "owner" not in manifest or manifest["owner"] != _attempt_owner(attempt):
+            raise ValueError(f"output inventory owner mismatch at {attempt}")
+    elif require_owner and records:
+        raise UnboundEvidence(
+            "legacy output inventory has no verifiable checkpoint owner"
+        )
     seen = set()
     for record in records:
         if not isinstance(record, dict) or set(record) != {
@@ -171,7 +216,7 @@ def _verify_record(attempt: Path, record: dict) -> Path:
 
 def checkpoint_path(attempt: Path, name: str) -> Path:
     safe_name(name)
-    for record in inventory(attempt):
+    for record in inventory(attempt, require_owner=True):
         if record["kind"] == "checkpoint" and record["name"] == name:
             return _verify_record(attempt, record)
     raise FileNotFoundError(f"checkpoint {name!r} is not registered in {attempt}")
@@ -202,15 +247,31 @@ def _receipt(attempt: Path, *, required: bool = False) -> dict | None:
         if required:
             raise ValueError(f"missing integrity receipt for {attempt}")
         return None
+    if not isinstance(seal, dict) or type(seal.get("version")) is not int:
+        raise ValueError("malformed integrity receipt")
+    version = seal["version"]
     fields = {"version", "metrics_sha256", "outputs_sha256", "sidecars"}
+    if version == 2:
+        fields.update(("owner", "logs"))
     if (
-        not isinstance(seal, dict)
+        version not in (1, 2)
         or set(seal) != fields
-        or type(seal["version"]) is not int
-        or seal["version"] != 1
         or not isinstance(seal["sidecars"], dict)
     ):
         raise ValueError("malformed integrity receipt")
+    if version == 1 and required:
+        raise UnboundEvidence(
+            "legacy receipt lacks run/attempt ownership and log hashes; preserve the original and replay the frozen configuration"
+        )
+    if version == 2:
+        if seal["owner"] != _attempt_owner(attempt):
+            raise ValueError(f"completion receipt owner mismatch at {attempt}")
+        logs = seal["logs"]
+        if not isinstance(logs, dict) or set(logs) - {"stdout.log", "stderr.log"}:
+            raise ValueError("malformed log registry")
+        for value in logs.values():
+            if not isinstance(value, str) or not re.fullmatch(r"[a-f0-9]{64}", value):
+                raise ValueError("invalid log digest")
     if set(seal["sidecars"]) - {"environment.json", "progress.json", "metadata.json"}:
         raise ValueError("unexpected file in integrity receipt")
     for value in (
@@ -253,6 +314,30 @@ def read_environment(attempt: Path, *, verified: bool = False) -> dict | None:
     if verified and value is None:
         raise ValueError("missing environment.json on successful attempt")
     return value
+
+
+def open_log(attempt: Path, filename: str, *, verified: bool = False) -> BinaryIO:
+    """Open captured console output; check complete bytes before serving a sealed log."""
+    if filename not in ("stdout.log", "stderr.log"):
+        raise ValueError("unknown attempt log")
+    seal = _receipt(attempt, required=True) if verified else None
+    try:
+        stream = _plain_reader(attempt / filename)
+    except FileNotFoundError:
+        if verified:
+            raise ValueError(f"missing recorded log: {filename}") from None
+        raise
+    if seal is not None:
+        try:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != seal["logs"].get(
+                filename
+            ):
+                raise ValueError(f"captured log checksum mismatch: {filename}")
+            stream.seek(0)
+        except BaseException:
+            stream.close()
+            raise
+    return stream
 
 
 def read_metrics(
@@ -307,7 +392,7 @@ def _check_outputs(attempt: Path, config: dict, *, finalize: bool) -> None:
         raise ValueError("attempt already has a verification receipt")
     if not attempt.is_dir() or attempt.is_symlink():
         raise ValueError(f"invalid attempt directory {attempt}")
-    records = inventory(attempt)
+    records = inventory(attempt, require_owner=True)
     registered = {record["path"] for record in records}
     for record in records:
         _verify_record(attempt, record)
@@ -342,8 +427,21 @@ def _check_outputs(attempt: Path, config: dict, *, finalize: bool) -> None:
         _, checksum = _sidecar(attempt, name)
         if checksum is not None:
             sidecars[name] = checksum
+    owner = _attempt_owner(attempt)
+    logs = {}
+    for filename in ("stdout.log", "stderr.log"):
+        try:
+            with _plain_reader(attempt / filename) as stream:
+                logs[filename] = hashlib.file_digest(stream, "sha256").hexdigest()
+        except FileNotFoundError:
+            if owner is not None:
+                raise ValueError(f"missing recorded log: {filename}") from None
+    if existing is not None and logs != existing["logs"]:
+        raise ValueError("captured log checksum mismatch")
     receipt = {
-        "version": 1,
+        "version": 2,
+        "owner": owner,
+        "logs": logs,
         "metrics_sha256": digest,
         "sidecars": sidecars,
         "outputs_sha256": hashlib.sha256(
@@ -534,7 +632,13 @@ def capture_environment(project: Path, config: dict, resources: dict) -> dict:
             "memory": _proc_value("/proc/meminfo", "MemTotal"),
         },
         "resources": resources,
-        "execution_variables": {key: env[key] for key in permitted if key in env},
+        "execution_variables": {
+            **{key: env[key] for key in permitted if key in env},
+            # Null means the launcher saw no override. Older receipts did not
+            # capture this setting, so comparisons must distinguish a missing key.
+            "JAX_ENABLE_X64": env.get("JAX_ENABLE_X64"),
+            "PYTHONHASHSEED": env.get("PYTHONHASHSEED"),
+        },
     }
 
 

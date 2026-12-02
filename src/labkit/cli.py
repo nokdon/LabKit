@@ -222,17 +222,34 @@ def _logs(project: Path, args):
             run = execution.inspect_run(project, args.run_id)
             if run["attempts"]:
                 folder = results.attempt_path(project, run, args.attempt)
-                path = folder / (args.stream + ".log")
-                if path.is_symlink():
-                    raise ValueError("unsafe log path")
-                if with_stream is None and path.is_file():
-                    with_stream = path.open("rb")
+                from . import tracking
+
+                number = args.attempt or run["attempts"][-1]["number"]
+                finished = run["attempts"][number - 1]["state"] != "RUNNING"
+                successful = run["attempts"][number - 1]["state"] == "SUCCEEDED"
+                if with_stream is None or successful:
+                    offset = with_stream.tell() if with_stream else 0
+                    if with_stream:
+                        with_stream.close()
+                        with_stream = None
+                    filename = args.stream + ".log"
+                    try:
+                        with_stream = tracking.open_log(
+                            folder, filename, verified=successful
+                        )
+                    except tracking.UnboundEvidence:
+                        print(
+                            "labkit: displaying unverified legacy log", file=sys.stderr
+                        )
+                        with_stream = tracking.open_log(folder, filename)
+                    except FileNotFoundError:
+                        pass  # Queued, interrupted or failed before opening its logs.
+                    if with_stream:
+                        with_stream.seek(offset)
                 if with_stream:
                     while chunk := with_stream.read(64 * 1024):
                         sys.stdout.buffer.write(chunk)
                     sys.stdout.buffer.flush()
-                number = args.attempt or run["attempts"][-1]["number"]
-                finished = run["attempts"][number - 1]["state"] != "RUNNING"
                 if args.follow and args.attempt is None:
                     args.attempt = number
             else:
@@ -378,18 +395,40 @@ def dispatch(args) -> int:
             raise ValueError(
                 "reproduce requires a completed successful run; use retry for stopped runs"
             )
+        from . import tracking
+
+        # Original version-1 histories can seed a fresh run, but cannot supply
+        # verified parent measurements for a comparison.
+        legacy = None
+        try:
+            tracking.verify_outputs(
+                results.attempt_path(project, original), original["config"]
+            )
+        except tracking.UnboundEvidence as exc:
+            legacy = str(exc)
         batch = execution.submit(project, [original["config"]], parent_run=args.run_id)
         if args.enqueue:
             emit({"batch_id": batch, "parent_run": args.run_id})
         else:
             execution.drain(project, batch_id=batch)
             run = execution.list_runs(project, batch)[0]
-            emit(
-                {
-                    "batch_id": batch,
-                    **results.compare_runs(project, args.run_id, run["id"]),
-                }
-            )
+            if legacy:
+                emit(
+                    {
+                        "batch_id": batch,
+                        "parent_run": args.run_id,
+                        "run_id": run["id"],
+                        "state": run["state"],
+                        "comparison_unavailable": legacy,
+                    }
+                )
+            else:
+                emit(
+                    {
+                        "batch_id": batch,
+                        **results.compare_runs(project, args.run_id, run["id"]),
+                    }
+                )
             return int(run["state"] != "SUCCEEDED")
     elif cmd == "compare":
         emit(results.compare_runs(project, args.left, args.right))
