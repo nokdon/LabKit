@@ -1,5 +1,9 @@
 # Development status
 
+## Independent release acceptance · 2026-12-02
+
+Published 0.1.0 received a NO-GO for real research. The local 0.1.1.dev0 candidate corrects confirmed numerical, process-lifetime and evidence-attribution defects. The findings, reproduction instructions, independent rechecks, and hardware-specific decision are in [RELEASE_ACCEPTANCE.md](RELEASE_ACCEPTANCE.md). The implementation milestones below are historical.
+
 ## Initial decisions
 
 Greenfield Linux package. The project root is explicit and all execution data lives under its .labkit directory. An enclosing Git repository unrelated to this directory must never be scanned. Remote execution and external services are out of scope for this release.

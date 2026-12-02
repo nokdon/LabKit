@@ -2,6 +2,8 @@
 
 LabKit runs researcher-defined Python experiments on a Linux workstation or server. Give it a script, parameters and seeds. It validates the design, schedules isolated attempts, captures evidence, and computes the statistics you request.
 
+**Release acceptance.** Independent testing found scientific and provenance defects in published 0.1.0. Use the corrected candidate for evaluation and consult the [acceptance decision and reproduction cases](RELEASE_ACCEPTANCE.md) before relying on results. Historical 0.1.0 records need separate review.
+
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
