@@ -1,5 +1,17 @@
 # Development status
 
+## 0.2 remote compute development · 2026-12-02
+
+Branch `develop/0.2-remote-compute` starts at `9097b36`. The unmodified suite passed all 181 tests in 46.16 seconds. The [baseline GitHub Actions run](https://github.com/nokdon/LabKit/actions/runs/46974492315) succeeded. Development uses an independent laptop-side journal, one remote queue per host resource domain, verified content-addressed snapshots and import of individual terminal records into the existing scientific store. A separate financial ledger governs owned Vast rentals.
+
+The branch delivers the SSH controller and host queue, immutable snapshots, per-attempt workspaces, archival imports, Vast provisioning with explicit financial authority, an experimental Modal Sandbox runner, read-only remote monitoring and scoped provider charge observations. The live-loopback scientific experiment matched local analytical results. Physical JAX and PyTorch passed the two-seed GPU probe on one RTX 3050. A separate PyTorch allocator failure preserved its failed attempt and checkpoint across explicit restoration. Multiprocess tests covered two simulated devices.
+
+The independent audit corrected incomplete-cohort analysis, copied spending-authority reuse, uncertain cancellation, stale Sandbox attribution, mutable imported history, per-run lock contention and unquoted credential-bearing settings. The wheel built from `930e85a` has the final runtime. The later test at `142a802` distinguishes two sibling runs' last observed connections. Detailed verification commands, corrections and backend decisions are in [release acceptance](RELEASE_ACCEPTANCE_0.2.md).
+
+The final installed-wheel matrix passed all 266 tests with zero skips on each of CPython 3.11.14, 3.12.12 and 3.13.7. Independent clean installation, headless Chrome, offline Modal SDK and physical CUDA checks also passed. Local and host-qualified SSH use received GO decisions. Both paid providers require real-provider acceptance before production use.
+
+Remaining qualification requires an independently operated SSH host, two physical GPUs and separately authorized real-provider smoke tests, including actual billing and cleanup. The candidate retains version 0.2.0.dev0. The stable tag and paid-provider acceptance remain open. The 0.1 milestones below are historical.
+
 ## Independent release acceptance · 2026-12-02
 
 Published 0.1.0 received a NO-GO for real research. The local 0.1.1.dev0 candidate corrects confirmed numerical, process-lifetime and evidence-attribution defects. The findings, reproduction instructions, independent rechecks, and hardware-specific decision are in [RELEASE_ACCEPTANCE.md](RELEASE_ACCEPTANCE.md). The implementation milestones below are historical.

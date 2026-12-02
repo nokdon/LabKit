@@ -1,6 +1,6 @@
 # Contributing and verification
 
-Develop on a local Linux filesystem with Python 3.11 or later. Use an isolated environment and install `python -m pip install -e '.[test,analysis]'`. Run `python -m pytest -q`. HTTP integration tests require permission to open a transient listener on 127.0.0.1. GPU policy tests use synthetic inventory. The hardware example is a separate opt-in command.
+Develop on a local Linux filesystem with Python 3.11 or later. Use an isolated environment and install `python -m pip install -e '.[test,analysis]'`. Run `python -m pytest -q`. HTTP integration tests require permission to open a transient listener on 127.0.0.1. For the SSH acceptance runs, install the candidate into the virtual environment, make OpenSSH client/server tools available and set `LABKIT_SSH_TEST_PYTHON` to the absolute path of that environment's Python. The tests create their own temporary loopback keys and host. GPU policy tests use synthetic inventory. The [release acceptance procedure](RELEASE_ACCEPTANCE_0.2.md) includes the separate opt-in commands for physical CUDA, the browser and the offline Modal SDK check.
 
 Use the documented configuration, SDK and storage contracts as compatibility surfaces. An execution-state change needs a regression that crosses the process or transaction boundary it affects. Statistical changes need a mathematical reference and tests for missing, insufficient and ill-conditioned data. Keep scientific methodology opt-in. Maintain separate original-author and reviewer verification for changes that affect evidence or execution.
 

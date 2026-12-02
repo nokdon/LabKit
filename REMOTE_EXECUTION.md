@@ -4,7 +4,7 @@ LabKit runs the ordinary experiment entrypoint in an existing Python environment
 
 ## Prepare a host
 
-Install the **same LabKit build** into the chosen remote virtual environment and the local environment. On a server you already operate, prepare its environment explicitly, for example by copying a reviewed wheel and installing it with the environment's Python and your pinned dependency lock. Install your intended JAX or PyTorch build, then run `python -m pip check`. The interpreter must be able to import LabKit in isolated Python mode. The shared remote root needs a local filesystem with working SQLite and file locks, a single host/PID namespace, and space for snapshots, experiment scratch and outputs. Choose an initially empty private directory distinct from your project and home. Leave remote environment setup and dependency installation outside the experiment entrypoint.
+Install the **same LabKit build** into the chosen remote virtual environment and the local environment. On a server you already operate, prepare its environment explicitly, for example by copying a reviewed wheel and installing it with the environment's Python and your pinned dependency lock. Install your intended JAX or PyTorch build, then run `python -m pip check`. The interpreter must be able to import LabKit in isolated Python mode. The queue root for this execution account needs a local filesystem with working SQLite and file locks, a single host/PID namespace, and space for snapshots, experiment scratch and outputs. Choose an initially empty directory outside your research project and distinct from your home directory. It must be owned by the SSH user, with mode `0700` and an absolute path without symlinks. Use the same root for this user’s studies on the host. A separate account or queue has independent GPU reservations. Leave remote environment setup and dependency installation outside the experiment entrypoint.
 
 Use an OpenSSH alias with a host key verified using an independent fingerprint from the server administrator or console. Point the alias at the existing host, port and your authentication method. Include the verified key in your known-hosts file. A key scan alone cannot establish the host's identity. LabKit uses noninteractive OpenSSH with strict key checking. Profiles and SSH configuration are trusted local configuration.
 
@@ -24,14 +24,14 @@ In the local research directory create `labkit.profiles.json`. All files in the 
 }
 ```
 
-You can specify a local `ssh_config`, `known_hosts` and an integer `port`. The declared data files are copied and hashed. The dependency specification is archived as evidence. Verify that the remote environment actually satisfies it when preparing the host. A path in the experiment that points outside the snapshot requires separate researcher-managed versioning. The launcher never discovers a repository, home directory or cloud dataset to upload implicitly.
+You can specify a local `ssh_config`, `known_hosts` and an integer `port`. The declared data files are copied and hashed. The dependency specification is archived as evidence. Verify that the remote environment actually satisfies it when preparing the host. A path in the experiment that points outside the snapshot requires separate researcher-managed versioning. Review each file in the dry-run manifest. LabKit rejects common sensitive paths and recognizable credential assignments in settings files. The researcher remains responsible for the contents of every selected file.
 
 ```sh
 labkit backend list
 labkit remote doctor gpu-server
 ```
 
-Doctor checks the installed protocol, Python, hostname and visible GPU inventory. The first call enrolls the empty remote root with a persistent queue identity. Subsequent execution checks bind the local submission to that identity. Hardware visibility and an authenticated SSH endpoint are separate from the placement of a numerical array.
+Verify the wheel's SHA-256 on both machines before installing it. In particular, two different development builds can have the same version string. Doctor compares protocol and package version and reports the interpreter, hostname and visible GPU inventory. The first call enrolls the empty remote root with a persistent queue identity. Subsequent execution checks bind the local submission to that identity. Hardware visibility and an authenticated SSH endpoint are separate from the placement of a numerical array.
 
 ## Submit, disconnect and return
 
@@ -56,7 +56,7 @@ Dry-run hashes the reviewed snapshot without contacting the host or submitting w
 
 Save the batch and run IDs. For automated retries, choose one 32-character lowercase hexadecimal `--submission-id` for one intended design and reuse it across retries. A new ID requests a new experiment. Reusing an ID with changed bytes, settings or destination is rejected. After submission the laptop and SSH session may close. The host, remote disk and rental must remain available. Consult any provider deadline before disconnecting.
 
-After reopening the laptop, `labkit remote status` reads the cached journal offline. `labkit remote status RUN_ID` contacts the host. After a lost submission reply or a dead remote dispatcher, use `labkit remote recover BATCH_ID`. If upload stopped before any submission was attempted, use `labkit remote dispatch BATCH_ID`. A dropped connection yields an uncertain observation. The last observed remote state and synchronization state are separate fields. Check the original queue, host key and stored submission before considering any new experiment.
+After reopening the laptop, `labkit remote status` and `labkit remote status --batch BATCH_ID` read the cached journal offline. For a dispatched run, `labkit remote status RUN_ID` contacts the host. Locally staged or aborted batches can be inspected without connecting. After a lost submission reply or a dead remote dispatcher, use `labkit remote recover BATCH_ID`. If upload stopped before any submission was attempted, use `labkit remote dispatch BATCH_ID`. A dropped connection yields an uncertain observation. The last observed remote state and synchronization state are separate fields. Check the original queue, host key and stored submission before considering any new experiment.
 
 Use `labkit cancel RUN_ID` to request cancellation on the assigned host. If acknowledgement is lost, reconnect and reconcile. An already committed remote success appears as `AWAITING_SYNC` on the laptop until import verification finishes. Consult `remote_attempts` for assignment, retry history, exit code and timestamps.
 

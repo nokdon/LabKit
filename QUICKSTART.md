@@ -88,4 +88,4 @@ labkit remote sync RUN_ID
 labkit verify RUN_ID
 ```
 
-Record the batch ID and the individual run IDs from submission. The client can exit after admission. After a connection failure, reopen the same project and run `labkit remote recover BATCH_ID`. Sync every run before requesting batch statistics. Source, input and dependency selections, data retention and an example two-device sweep are in the [remote tutorial](REMOTE_EXECUTION.md). Existing Vast rentals use the [Vast.ai guide](VAST_AI.md).
+Record the batch ID and the individual run IDs from submission. The client can exit after admission. After a connection failure, reopen the same project and run `labkit remote recover BATCH_ID`. Sync every run before requesting batch statistics. Source, input and dependency selections, data retention and an example two-device sweep are in the [remote tutorial](REMOTE_EXECUTION.md). Existing Vast rentals use the [Vast.ai guide](VAST_AI.md). For an asynchronous batch on pre-existing Modal infrastructure, see the [Sandbox tutorial and acceptance limits](SERVERLESS.md).
