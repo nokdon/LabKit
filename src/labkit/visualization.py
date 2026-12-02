@@ -53,6 +53,12 @@ def _observations(project, run_ids, metric, step, trajectory):
                 trajectory or step == "last" or step == event["step"]
             ):
                 point = [event["step"], event["metrics"][metric]]
+                coordinates = point if trajectory else point[1:]
+                for value in coordinates:
+                    if type(value) is int and value != float(value):
+                        raise ValueError(
+                            "plot coordinate has no exact binary64 representation; use an explicit origin or scale"
+                        )
                 if trajectory:
                     points.append(point)
                 else:

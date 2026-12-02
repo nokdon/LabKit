@@ -46,3 +46,5 @@ Export stages both files locally and publishes the manifest before the image usi
 ```sh
 python -m pytest -q tests/integration/test_figures.py
 ```
+
+Trajectory steps and plotted metric values must be representable as binary64 coordinates. If an integer timestamp or counter cannot be represented exactly, record elapsed steps from an explicitly chosen origin for plotting. The source stream preserves the original exact integers.

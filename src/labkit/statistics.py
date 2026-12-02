@@ -40,6 +40,10 @@ def _value(value: Any) -> float | None:
         return None
     if math.isinf(x):
         raise ValueError("infinite observation")
+    if isinstance(value, Integral) and int(x) != int(value):
+        raise ValueError(
+            "integer has no exact binary64 representation; center or rescale the observations explicitly"
+        )
     return x
 
 
@@ -65,9 +69,18 @@ def _integer(value: int, minimum: int, name: str) -> int:
     return int(value)
 
 
-def _t_interval(mean: float, se: float, df: float, confidence: float) -> list[float]:
+def _dispersion_shift(values):
+    # When all magnitudes are small, normalize upwards by an exact power of
+    # two so spread and standardization can use the normal binary64 range.
+    largest = max(map(abs, values), default=0)
+    return -math.frexp(float(largest))[1] if 0 < largest < 0.5 else 0
+
+
+def _t_interval(
+    mean: float, se: float, df: float, confidence: float, shift: int = 0
+) -> list[float]:
     if se == 0:
-        return [mean, mean]
+        return [math.ldexp(mean, -shift)] * 2
     try:
         from scipy.stats import t
     except ImportError as exc:
@@ -75,15 +88,19 @@ def _t_interval(mean: float, se: float, df: float, confidence: float) -> list[fl
             "Student t intervals require SciPy; install the analysis extra"
         ) from exc
     radius = float(t.isf((1 - confidence) / 2, df)) * se
-    return [_finite(mean - radius), _finite(mean + radius)]
+    return [math.ldexp(_finite(end), -shift) for end in (mean - radius, mean + radius)]
 
 
-def _quantile(x: list[float], q: float) -> float:
-    ordered = sorted(x)
-    position = (len(ordered) - 1) * q
-    a, b = math.floor(position), math.ceil(position)
-    fraction = position - a
-    return (1 - fraction) * ordered[a] + fraction * ordered[b]
+def _ordered_quantile(ordered: Sequence[float], q: float) -> float:
+    # Form the linear interpolation before rounding. Products of rounded weights
+    # and opposite-sign endpoints can otherwise cancel the actual quantile.
+    position = Fraction.from_float(float(q)) * (len(ordered) - 1)
+    lower, remainder = divmod(position.numerator, position.denominator)
+    if remainder == 0:
+        return float(ordered[lower])
+    a = Fraction.from_float(float(ordered[lower]))
+    b = Fraction.from_float(float(ordered[lower + 1]))
+    return float(a + (b - a) * remainder / position.denominator)
 
 
 def _bootstrap(
@@ -96,21 +113,22 @@ def _bootstrap(
             "bootstrap intervals require NumPy; install the analysis extra"
         ) from exc
     rng = np.random.Generator(np.random.PCG64(seed))
-    observed = np.asarray(x, dtype=float)
+    # Binary64 values are dyadic rationals. A common power-of-two denominator
+    # lets each resample sum integer numerators exactly, even after cancellation.
+    ratios = [v.as_integer_ratio() for v in x]
+    denominator = max(d for _, d in ratios)
+    numerators = np.array([n * (denominator // d) for n, d in ratios], dtype=object)
+    divisor = denominator * len(x)
     means = np.empty(resamples)
-    # Bound the temporary index matrix independently of the resample count.
-    batch = max(1, min(256, 262144 // len(observed)))
+    batch = max(1, min(256, 262144 // len(x)))
     for start in range(0, resamples, batch):
         size = min(batch, resamples - start)
-        indices = rng.integers(len(observed), size=(size, len(observed)))
-        with np.errstate(over="raise", invalid="raise"):
-            try:
-                means[start : start + size] = observed[indices].mean(axis=1)
-            except FloatingPointError as exc:
-                raise ValueError("bootstrap mean exceeds floating-point range") from exc
+        indices = rng.integers(len(x), size=(size, len(x)))
+        totals = numerators[indices].sum(axis=1)
+        means[start : start + size] = [total / divisor for total in totals]
+    means.sort()
     tail = (1 - confidence) / 2
-    limits = np.quantile(means, [tail, 1 - tail], method="linear")
-    return [_finite(float(v)) for v in limits]
+    return [_ordered_quantile(means, tail), _ordered_quantile(means, 1 - tail)]
 
 
 def summarize(
@@ -156,6 +174,9 @@ def summarize(
             absent += 1
         else:
             x.append(value)
+    dispersion = {"std", "sem", "t_ci", "variance"}.intersection(chosen)
+    shift = _dispersion_shift(x) if dispersion else 0
+    scaled = [math.ldexp(v, shift) for v in x] if shift else x
     results = {}
     unavailable = {}
     for method in chosen:
@@ -168,23 +189,30 @@ def summarize(
             result = std.mean(x)
         elif method == "variance":
             try:
-                result = std.variance(x)
+                result = math.ldexp(std.variance(scaled), -2 * shift)
             except OverflowError as exc:
                 raise ValueError(
                     "sample variance exceeds floating-point range"
                 ) from exc
         elif method == "std":
-            result = std.stdev(x)
+            result = math.ldexp(std.stdev(scaled), -shift)
         elif method == "sem":
-            result = std.stdev(x) / math.sqrt(len(x))
+            result = math.ldexp(std.stdev(scaled) / math.sqrt(len(x)), -shift)
         elif method == "quantile":
-            result = _quantile(x, quantile)
+            result = _ordered_quantile(sorted(x), quantile)
         elif method == "t_ci":
             result = _t_interval(
-                std.mean(x), std.stdev(x) / math.sqrt(len(x)), len(x) - 1, confidence
+                std.mean(scaled),
+                std.stdev(scaled) / math.sqrt(len(x)),
+                len(x) - 1,
+                confidence,
+                shift,
             )
         else:
             result = _bootstrap(x, confidence, bootstrap_seed, n_resamples)
+        if method in {"variance", "std", "sem"} and result == 0 and min(x) != max(x):
+            unavailable[method] = "positive dispersion below binary64 range"
+            result = None
         results[method] = _finite(result) if isinstance(result, float) else result
     return {
         "n_total": len(x) + absent,
@@ -247,21 +275,30 @@ def compare_samples(
             f"missing observations or unmatched pairs for seeds {excluded}"
         )
     x, y = [a[k] for k in a_ids], [b[k] for k in b_ids]
-    differences = [_finite(a[k] - b[k]) for k in a_ids] if design == "paired" else []
+    differences = (
+        [Fraction.from_float(a[k]) - Fraction.from_float(b[k]) for k in a_ids]
+        if design == "paired"
+        else []
+    )
+    shift = _dispersion_shift(differences if design == "paired" else x + y)
+    if shift:
+        if design == "paired":
+            differences = [value * (1 << shift) for value in differences]
+        else:
+            x = [math.ldexp(v, shift) for v in x]
+            y = [math.ldexp(v, shift) for v in y]
     delta = None
     if x and y:
         if differences:
-            delta = std.mean(differences)
+            exact_delta = sum(differences) / len(differences)
         else:
-            # Separately rounding two large means can erase a small contrast.
             first = sum(map(Fraction.from_float, x)) / len(x)
             second = sum(map(Fraction.from_float, y)) / len(y)
-            try:
-                delta = float(first - second)
-            except OverflowError as exc:
-                raise ValueError(
-                    "mean difference exceeds floating-point range"
-                ) from exc
+            exact_delta = first - second
+        try:
+            delta = float(exact_delta)
+        except OverflowError as exc:
+            raise ValueError("mean difference exceeds floating-point range") from exc
     results = {}
     unavailable = {}
     for method in chosen:
@@ -273,12 +310,16 @@ def compare_samples(
             )
             results[method] = None
         elif method == "mean_difference":
-            results[method] = delta
+            estimate = math.ldexp(delta, -shift)
+            if estimate == 0 and exact_delta:
+                unavailable[method] = "nonzero mean difference below binary64 range"
+                estimate = None
+            results[method] = estimate
         elif design == "paired":
             sd = std.stdev(differences)
             if method == "t_ci":
                 results[method] = _t_interval(
-                    delta, sd / math.sqrt(len(x)), len(x) - 1, confidence
+                    delta, sd / math.sqrt(len(x)), len(x) - 1, confidence, shift
                 )
             elif sd:
                 results[method] = _finite(delta / sd)
@@ -297,7 +338,7 @@ def compare_samples(
                     if se
                     else 1
                 )
-                results[method] = _t_interval(delta, se, df, confidence)
+                results[method] = _t_interval(delta, se, df, confidence, shift)
             else:
                 dof = nx + ny - 2
                 pooled = math.hypot(
