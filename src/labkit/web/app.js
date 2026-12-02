@@ -92,6 +92,7 @@ function renderRows() {
     if (r.id === selected) tr.dataset.selected = "yes";
     button.title = r.id;
     button.addEventListener("click", async () => {
+      showError(null);
       selected = r.id;
       selectedAttempt = "";
       renderRows();
@@ -679,6 +680,7 @@ $("refresh").onclick = () => {
 $("series").onchange = renderCurve;
 $("log-kind").onchange = renderLog;
 $("attempt").onchange = () => {
+  showError(null);
   selectedAttempt = $("attempt").value;
   loadDetail();
 };

@@ -165,8 +165,62 @@ try {
     "document.getElementById('cpu').textContent.includes('load averages')",
   );
   assert.equal(await evaluate("document.getElementById('error').hidden"), true);
+  await writeFile(
+    join(project, "precision.yaml"),
+    "name: precision\nentrypoint: precision.py\nmetrics: [observed]\nseeds: [0, 1, 2]\n",
+  );
+  await writeFile(
+    join(project, "precision.py"),
+    `from labkit import Experiment
+with Experiment.from_environment() as exp:
+    limit = 2**53 - 1
+    step = (limit, limit + 2, 1)[exp.seed]
+    value = (limit, 2, limit + 2)[exp.seed]
+    exp.log(step=step - 1, metrics={"observed": value - 1})
+    exp.log(step=step, metrics={"observed": value})
+`,
+  );
+  execFileSync(
+    python,
+    ["-m", "labkit", "--project", project, "run", "precision.yaml"],
+    { env, stdio: "pipe" },
+  );
+  const runs = await evaluate(`(async () => {
+    const data = await (await fetch("/api/overview")).json();
+    return data.runs.filter(r => r.name === "precision").sort((a,b) => a.seed-b.seed);
+  })()`);
+  assert.deepEqual(runs.map(r => r.state), Array(3).fill("SUCCEEDED"));
+  const endpoints = await evaluate(`Promise.all(${JSON.stringify(runs.map(r => r.id))}.map(async id => {
+    const resp = await fetch("/api/run?run=" + id);
+    const data = await resp.json();
+    return [resp.status, resp.ok ? data.metrics.at(-1) : data.error];
+  }))`);
+  assert.deepEqual(endpoints[0], [200, {
+    step: Number.MAX_SAFE_INTEGER,
+    metrics: { observed: Number.MAX_SAFE_INTEGER },
+  }]);
+  for (const [status, message] of endpoints.slice(1)) {
+    assert.equal(status, 400);
+    assert.match(message, /exact integer range/);
+  }
+  await evaluate("document.querySelector('[data-view=explorer]').click(); document.getElementById('refresh').click()");
+  await until("document.querySelectorAll('.row-button').length === 7");
+  function chooseRun(id) {
+    return evaluate(`document.querySelector('.row-button[title="${id}"]').click()`);
+  }
+  const validDetail = `!document.getElementById('detail').hidden && document.getElementById('run-evidence').textContent.includes("${runs[0].id}")`;
+  await chooseRun(runs[0].id);
+  await until(validDetail);
+  for (const rejected of runs.slice(1)) {
+    await chooseRun(rejected.id);
+    await until("document.getElementById('detail').hidden && document.getElementById('error').textContent.includes('exact integer range')");
+    await chooseRun(runs[0].id);
+    await until(validDetail);
+    assert.equal(await evaluate("document.getElementById('error').hidden"), true,
+      "Selecting a valid run left the previous run's precision error visible");
+  }
   console.log(
-    "Browser verified run explorer, literal text, trajectory, artifact, seed summary, paired comparison, run comparison and resource monitor.",
+    "Browser verified run explorer, literal text, trajectory, artifact, seed summary, paired comparison, run comparison, resource monitor and integer precision guards.",
   );
 } finally {
   for (const proc of children.reverse()) {
